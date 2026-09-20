@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/services/deep_link_service.dart';
 import '../../../core/services/supabase_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../student/screens/student_home_screen.dart';
 import '../../teacher/screens/teacher_home_screen.dart';
+import '../../talaqqi/screens/private_talaqqi_screen.dart';
 
 class ActivationScreen extends StatefulWidget {
-  const ActivationScreen({super.key});
+  final String? pendingOrgId;
+  final String? pendingClassType;
+
+  const ActivationScreen({
+    super.key,
+    this.pendingOrgId,
+    this.pendingClassType,
+  });
 
   @override
   State<ActivationScreen> createState() => _ActivationScreenState();
@@ -71,6 +80,9 @@ class _ActivationScreenState extends State<ActivationScreen> {
       final isTeacher = result['role'] == 'ustadz';
       final orgName = result['org_name'] ?? 'Lembaga Wasl';
       final isDark = Theme.of(context).brightness == Brightness.dark;
+      final pendingClass = await DeepLinkService.getAndClearPendingClassJoin();
+
+      if (!mounted) return;
 
       showDialog(
         context: context,
@@ -124,9 +136,11 @@ class _ActivationScreenState extends State<ActivationScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  isTeacher
-                      ? 'Perangkat HP Anda telah berhasil terikat secara resmi dengan lisensi $orgName. Anda sekarang dapat membuka kelas Talaqqi.'
-                      : 'Akun santri Anda telah aktif terdaftar di $orgName. Anda dapat langsung bergabung ke ruang Talaqqi Ustadz.',
+                  pendingClass != null
+                      ? 'Akun Anda telah berhasil diaktivasi! Anda dapat langsung masuk ke ruang sesi kelas Talaqqi sekarang.'
+                      : (isTeacher
+                          ? 'Perangkat HP Anda telah berhasil terikat secara resmi dengan lisensi $orgName. Anda sekarang dapat membuka kelas Talaqqi.'
+                          : 'Akun santri Anda telah aktif terdaftar di $orgName. Anda dapat langsung bergabung ke ruang Talaqqi Ustadz.'),
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 13,
                     color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondary,
@@ -141,20 +155,36 @@ class _ActivationScreenState extends State<ActivationScreen> {
                 child: ElevatedButton(
                   onPressed: () {
                     Navigator.pop(context); // Close dialog
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => isTeacher
-                            ? TeacherHomeScreen(
-                                initialDisplayName: name,
-                                initialOrgName: orgName,
-                              )
-                            : StudentHomeScreen(
-                                initialDisplayName: name,
-                                initialOrgName: orgName,
-                              ),
-                      ),
-                    );
+                    if (pendingClass != null) {
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => PrivateTalaqqiScreen(
+                            guruName: isTeacher ? name : (pendingClass['teacherName']?.isNotEmpty == true ? pendingClass['teacherName']! : 'Ustadz Pengampu'),
+                            orgName: pendingClass['orgName']?.isNotEmpty == true ? pendingClass['orgName']! : orgName,
+                            santriName: isTeacher ? '' : name,
+                            orgId: pendingClass['orgId'],
+                            isGuru: isTeacher,
+                            classType: pendingClass['classType'] ?? 'halaqoh',
+                          ),
+                        ),
+                      );
+                    } else {
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => isTeacher
+                              ? TeacherHomeScreen(
+                                  initialDisplayName: name,
+                                  initialOrgName: orgName,
+                                )
+                              : StudentHomeScreen(
+                                  initialDisplayName: name,
+                                  initialOrgName: orgName,
+                                ),
+                        ),
+                      );
+                    }
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isTeacher ? AppColors.brandDarkNavy : AppColors.brandTeal,
@@ -164,7 +194,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                     ),
                   ),
                   child: Text(
-                    'Masuk ke Halaman Utama',
+                    pendingClass != null ? 'Langsung Masuk ke Kelas Talaqqi' : 'Masuk ke Halaman Utama',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
@@ -541,6 +571,69 @@ class _ActivationScreenState extends State<ActivationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Pending Class Notification Banner
+                  if (widget.pendingOrgId != null) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            AppColors.brandGold.withValues(alpha: 0.15),
+                            AppColors.brandMint.withValues(alpha: 0.12),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.brandGold.withValues(alpha: 0.4),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.brandGold.withValues(alpha: 0.2),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.lock_clock_rounded,
+                              color: AppColors.brandGold,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Undangan Sesi Talaqqi Menunggu',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark ? AppColors.textPrimaryDark : AppColors.brandDarkNavy,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Aktivasi akun Anda sekarang untuk langsung otomatis bergabung ke ruang kelas.',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
                   // Main Activation Card
                   Container(
                     width: double.infinity,

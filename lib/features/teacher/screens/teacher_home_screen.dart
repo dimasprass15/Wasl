@@ -7,6 +7,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
 import '../../talaqqi/screens/private_talaqqi_screen.dart';
+import '../widgets/share_class_modal.dart';
 
 class TeacherHomeScreen extends StatefulWidget {
   final String? initialDisplayName;
@@ -961,41 +962,82 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // Main Action Button
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _toggleLiveSession,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _isSessionLive ? AppColors.brandGold : AppColors.brandMint,
-                          foregroundColor: AppColors.brandDarkNavy,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              _isSessionLive ? Icons.login_rounded : Icons.play_arrow_rounded,
-                              size: 22,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _isSessionLive
-                                  ? 'Masuk Kembali ke Sesi ${effectiveClassType == 'halaqoh' ? 'Halaqoh' : 'Privat'}'
-                                  : 'Mulai Sesi Talaqqi Sekarang',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.2,
+                    // Main Action Buttons Row: Mulai/Masuk Sesi + Bagikan Link
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: ElevatedButton(
+                            onPressed: _toggleLiveSession,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _isSessionLive ? AppColors.brandGold : AppColors.brandMint,
+                              foregroundColor: AppColors.brandDarkNavy,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
                             ),
-                          ],
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  _isSessionLive ? Icons.login_rounded : Icons.play_arrow_rounded,
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    _isSessionLive
+                                        ? 'Masuk Sesi'
+                                        : 'Mulai Sesi Talaqqi',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.plusJakartaSans(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              ShareClassModal.show(
+                                context,
+                                orgId: _orgId,
+                                orgName: _orgName,
+                                teacherName: _displayName,
+                                classType: effectiveClassType,
+                              );
+                            },
+                            icon: const Icon(Icons.share_rounded, size: 17, color: Colors.white),
+                            label: Text(
+                              'Bagikan Link',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.25),
+                                width: 1.2,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

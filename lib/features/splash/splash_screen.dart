@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../core/services/deep_link_service.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/responsive.dart';
 import '../auth/screens/activation_screen.dart';
 import '../student/screens/student_home_screen.dart';
 import '../teacher/screens/teacher_home_screen.dart';
+import '../talaqqi/screens/private_talaqqi_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -74,24 +76,64 @@ class _SplashScreenState extends State<SplashScreen>
     _progressController.addStatusListener((status) async {
       if (status == AnimationStatus.completed) {
         if (!mounted) return;
+        final deepLinkParams = DeepLinkService.extractClassLinkParams();
         final session = await SupabaseService.getLocalUserSession();
         final role = session['role'];
         final displayName = session['displayName'];
         final orgName = session['orgName'];
+        final orgId = session['orgId'];
 
         Widget targetScreen;
-        if (role == 'ustadz') {
-          targetScreen = TeacherHomeScreen(
-            initialDisplayName: displayName,
-            initialOrgName: orgName,
-          );
-        } else if (role == 'santri') {
-          targetScreen = StudentHomeScreen(
-            initialDisplayName: displayName,
-            initialOrgName: orgName,
-          );
+
+        if (deepLinkParams != null) {
+          // Santri membuka tautan kelas (Smart Deep Link)
+          final isActivated = role != null && role.isNotEmpty && displayName != null && displayName.isNotEmpty;
+
+          if (isActivated) {
+            // SUDAH AKTIVASI -> Langsung buka Ruang Talaqqi
+            final targetOrgId = (deepLinkParams['orgId'] != null && deepLinkParams['orgId']!.isNotEmpty)
+                ? deepLinkParams['orgId']!
+                : (orgId ?? '');
+            final targetClassType = deepLinkParams['classType'] ?? 'halaqoh';
+            final targetTeacher = (deepLinkParams['teacherName'] != null && deepLinkParams['teacherName']!.isNotEmpty)
+                ? deepLinkParams['teacherName']!
+                : 'Ustadz Pengampu';
+            final targetOrgName = (deepLinkParams['orgName'] != null && deepLinkParams['orgName']!.isNotEmpty)
+                ? deepLinkParams['orgName']!
+                : (orgName ?? 'Lembaga Wasl');
+            final isGuru = role == 'ustadz';
+
+            targetScreen = PrivateTalaqqiScreen(
+              guruName: isGuru ? displayName : targetTeacher,
+              orgName: targetOrgName,
+              santriName: isGuru ? '' : displayName,
+              orgId: targetOrgId,
+              isGuru: isGuru,
+              classType: targetClassType,
+            );
+          } else {
+            // BELUM AKTIVASI -> Simpan tautan tertunda & Arahkan ke Layar Aktivasi
+            await DeepLinkService.savePendingClassJoin(deepLinkParams);
+            targetScreen = ActivationScreen(
+              pendingOrgId: deepLinkParams['orgId'],
+              pendingClassType: deepLinkParams['classType'],
+            );
+          }
         } else {
-          targetScreen = const ActivationScreen();
+          // Buka normal tanpa deep link
+          if (role == 'ustadz') {
+            targetScreen = TeacherHomeScreen(
+              initialDisplayName: displayName,
+              initialOrgName: orgName,
+            );
+          } else if (role == 'santri') {
+            targetScreen = StudentHomeScreen(
+              initialDisplayName: displayName,
+              initialOrgName: orgName,
+            );
+          } else {
+            targetScreen = const ActivationScreen();
+          }
         }
 
         if (mounted) {

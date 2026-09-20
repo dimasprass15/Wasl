@@ -16,6 +16,7 @@ import '../models/halaqoh_model.dart';
 import '../widgets/annotation_toolbar.dart';
 import '../widgets/interactive_drawing_canvas.dart';
 import '../widgets/mushaf_bottom_sheet.dart';
+import '../../teacher/widgets/share_class_modal.dart';
 
 class PrivateTalaqqiScreen extends StatefulWidget {
   final String guruName;
@@ -3520,6 +3521,46 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                       ),
                     ),
                   ],
+                ],
+
+                // Tombol Bagikan Link / Undang untuk Ustadz
+                if (widget.isGuru) ...[
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () {
+                      ShareClassModal.show(
+                        context,
+                        orgId: _effectiveOrgId,
+                        orgName: widget.orgName,
+                        teacherName: widget.guruName,
+                        classType: _effectiveClassType,
+                      );
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.white24, width: 0.9),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.share_rounded, size: 12.5, color: Colors.white70),
+                          const SizedBox(width: 4.5),
+                          Text(
+                            'Undang',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white70,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),

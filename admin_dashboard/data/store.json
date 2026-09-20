@@ -12,9 +12,31 @@
       "max_capacity": 1,
       "created_at": "2026-09-16T04:15:24.811023+00:00",
       "updated_at": "2026-09-16T04:15:24.811023+00:00"
+    },
+    {
+      "id": "ad310207-ed16-48c4-8d57-0e2101814387",
+      "name": "VPS Cluster 2",
+      "livekit_url": "wss://server2-ustadzhabibi-6gc82hgm.livekit.cloud",
+      "livekit_api_key": "APIsPAegroJVLMC",
+      "livekit_api_secret": "pCkLib3LZLveoFD6HaEuZn4VybdaXXB0phZC4PnPqXA",
+      "is_primary": true,
+      "priority": 1,
+      "status": "online",
+      "max_capacity": 1,
+      "created_at": "2026-09-20T03:52:31.016304+00:00",
+      "updated_at": "2026-09-20T03:52:31.016304+00:00"
     }
   ],
   "batches": [
+    {
+      "id": "d229d063-3571-48f6-b7bb-9da33533395a",
+      "batch_name": "Wasl 1 - Personal Trial",
+      "package_type": "trial_3_days",
+      "primary_server_id": "ad310207-ed16-48c4-8d57-0e2101814387",
+      "max_slots": 1,
+      "is_open": true,
+      "created_at": "2026-09-20T03:52:51.953187+00:00"
+    },
     {
       "id": "3804a1e2-e16a-4dc8-b5e2-d38bbbc13955",
       "batch_name": "Wasl 1 - Personal",
@@ -26,6 +48,23 @@
     }
   ],
   "organizations": [
+    {
+      "id": "114e7daf-5a30-4fff-b2ec-5e01eb359d89",
+      "batch_id": "d229d063-3571-48f6-b7bb-9da33533395a",
+      "name": "Ustadz Habibi",
+      "org_type": "personal",
+      "package_type": "trial_3_days",
+      "pic_name": "Habibi Abu Bakr",
+      "pic_phone": "-",
+      "max_teachers": 1,
+      "expired_at": "2026-09-23T03:53:08.863+00:00",
+      "is_active": true,
+      "created_at": "2026-09-20T03:53:18.407447+00:00",
+      "updated_at": "2026-09-20T03:53:18.407447+00:00",
+      "teacher_code": "GURU-UH-6ZV5MP",
+      "student_code": "SANTRI-UH-QZ7893",
+      "bound_teachers_count": 0
+    },
     {
       "id": "75a56524-9a39-460f-97a1-355f62d0ff96",
       "batch_id": "3804a1e2-e16a-4dc8-b5e2-d38bbbc13955",
@@ -41,17 +80,8 @@
       "updated_at": "2026-09-19T15:50:36.952352+00:00",
       "teacher_code": "GURU-TAHS-7CPGCZ",
       "student_code": "SANTRI-TAHS-3A897Y",
-      "bound_teachers_count": 1
+      "bound_teachers_count": 0
     }
   ],
-  "devices": [
-    {
-      "id": "97b6f648-02ca-4575-946c-9de2459e4908",
-      "org_id": "75a56524-9a39-460f-97a1-355f62d0ff96",
-      "device_id": "GEN-8212f36c-dfb8-4f",
-      "is_active": true,
-      "bound_at": "2026-09-20T01:00:17.872647+00:00",
-      "org_name": "Tahseena"
-    }
-  ]
+  "devices": []
 }
