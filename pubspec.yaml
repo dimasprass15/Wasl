@@ -1,0 +1,45 @@
+name: wasl
+description: "Wasl - Seamless Quranic Connection by Tahseena"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  google_fonts: ^6.2.1
+  supabase_flutter: ^2.8.0
+  device_info_plus: ^11.1.1
+  shared_preferences: ^2.3.2
+  uuid: ^4.5.1
+  camera: ^0.11.2+1
+  livekit_client: ^2.5.4
+  crypto: ^3.0.3
+  path_provider: ^2.1.4
+  http: ^1.2.2
+  flutter_background: ^1.3.1
+  webview_flutter: ^4.10.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/
+    - assets/data/
+
+  fonts:
+    - family: UthmanicNeo
+      fonts:
+        - asset: assets/fonts/UthmanicNeo.ttf
+    - family: UthmanicNeoColor
+      fonts:
+        - asset: assets/fonts/Uthmanic-Neo-Color.ttf
+

@@ -1,0 +1,35 @@
+{
+    "name": "Wasl - Platform Talaqqi & Tahsin Al-Qur'an",
+    "short_name": "Wasl",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#050811",
+    "theme_color": "#0F172A",
+    "description": "Platform Talaqqi & Tahsin Al-Qur'an Interaktif Real-Time",
+    "orientation": "any",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

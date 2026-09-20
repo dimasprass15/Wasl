@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WASL - Super Admin Platform (Node.js & Supabase Engine)</title>
+    
+    <!-- Fonts & Icons -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <!-- Toast Notifications Container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Sidebar Mobile Backdrop -->
+    <div id="sidebar-overlay" class="sidebar-overlay" onclick="toggleMobileSidebar()"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+        <div class="brand">
+            <div class="logo-icon">
+                <i class="fa-solid fa-kaaba"></i>
+            </div>
+            <div class="brand-text">
+                <h2>WASL <span>ADMIN</span></h2>
+                <p>Node.js Enterprise Engine</p>
+            </div>
+            <button class="mobile-close-btn" onclick="toggleMobileSidebar()">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <nav class="nav-menu">
+            <button class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+                <i class="fa-solid fa-chart-pie"></i>
+                <span>Dashboard Ringkasan</span>
+            </button>
+            <button class="nav-item" data-tab="servers" onclick="switchTab('servers')">
+                <i class="fa-solid fa-server"></i>
+                <span>Cluster Server VPS</span>
+            </button>
+            <button class="nav-item" data-tab="batches" onclick="switchTab('batches')">
+                <i class="fa-solid fa-layer-group"></i>
+                <span>Batch Manager</span>
+            </button>
+            <button class="nav-item" data-tab="organizations" onclick="switchTab('organizations')">
+                <i class="fa-solid fa-mosque"></i>
+                <span>Ustadz & Lembaga</span>
+            </button>
+            <button class="nav-item" data-tab="devices" onclick="switchTab('devices')">
+                <i class="fa-solid fa-mobile-screen-button"></i>
+                <span>Device Hardware Lock</span>
+            </button>
+            <button class="nav-item" data-tab="settings" onclick="switchTab('settings')">
+                <i class="fa-solid fa-sliders"></i>
+                <span>Koneksi Supabase</span>
+            </button>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="system-status">
+                <span class="status-dot <%= isConnected ? 'online' : 'offline' %>" id="cloud-status-dot"></span>
+                <span id="cloud-status-text"><%= isConnected ? 'Supabase Connected' : 'Local / Offline Mode' %></span>
+            </div>
+            <span class="version-tag">WASL v2.5.0 • Express + EJS</span>
+        </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+        <!-- Top Header -->
+        <header class="top-header">
+            <div class="header-left">
+                <button class="hamburger-btn" onclick="toggleMobileSidebar()" title="Buka Menu">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+                <div class="header-title">
+                    <h1 id="page-title">Dashboard Ringkasan</h1>
+                    <p id="page-subtitle">Pusat kendali multi-cluster VPS, lisensi lembaga, dan failover routing</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button class="btn btn-emerald" onclick="syncAllToCloud()">
+                    <i class="fa-solid fa-cloud-arrow-up"></i>
+                    <span class="btn-text-hide">Sync ke Supabase</span>
+                </button>
+                <button class="btn btn-primary" onclick="openModal('modal-add-org')">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>Daftarkan Lembaga</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Tab 1: Dashboard Overview -->
+        <section id="tab-dashboard" class="tab-content active">
+            <!-- Stats Grid -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon bg-emerald"><i class="fa-solid fa-server"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Total Cluster VPS</span>
+                        <h3 id="stat-servers-count"><%= state.servers.length %></h3>
+                        <span class="stat-sub text-emerald"><i class="fa-solid fa-circle-check"></i> High Availability</span>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon bg-blue"><i class="fa-solid fa-mosque"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Total Ustadz / Lembaga</span>
+                        <h3 id="stat-orgs-count"><%= state.organizations.length %></h3>
+                        <span class="stat-sub text-blue"><i class="fa-solid fa-certificate"></i> Verified Licenses</span>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon bg-amber"><i class="fa-solid fa-chalkboard-user"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Hardware Device Locked</span>
+                        <h3 id="stat-teachers-count"><%= state.devices.length %></h3>
+                        <span class="stat-sub text-amber"><i class="fa-solid fa-lock"></i> Anti-Account Sharing</span>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon bg-purple"><i class="fa-solid fa-layer-group"></i></div>
+                    <div class="stat-info">
+                        <span class="stat-label">Total Batch Terbuka</span>
+                        <h3 id="stat-batches-count"><%= state.batches.length %></h3>
+                        <span class="stat-sub text-purple"><i class="fa-solid fa-cubes"></i> Dedicated Pools</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Dashboard Grid -->
+            <div class="dashboard-grid">
+                <!-- Cluster VPS Status -->
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-network-wired text-emerald"></i> Status Cluster VPS & Cadangan</h3>
+                        <button class="btn-text" onclick="switchTab('servers')">Kelola <i class="fa-solid fa-arrow-right"></i></button>
+                    </div>
+                    <div class="panel-body" id="quick-server-list">
+                        <!-- Server Quick List -->
+                        <% if (state.servers.length === 0) { %>
+                            <div class="empty-state">Belum ada cluster server yang terdaftar.</div>
+                        <% } else { %>
+                            <% state.servers.forEach(srv => { %>
+                                <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--border-color);">
+                                    <div>
+                                        <div style="font-weight:700; font-size:13.5px;"><%= srv.name %></div>
+                                        <div style="font-size:11.5px; color:var(--text-muted);"><%= srv.livekit_url %></div>
+                                    </div>
+                                    <div>
+                                        <span class="badge <%= srv.is_primary ? 'badge-primary' : 'badge-backup' %>">
+                                            <%= srv.is_primary ? 'Primary VPS' : 'Failover Pool' %>
+                                        </span>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        <% } %>
+                    </div>
+                </div>
+
+                <!-- Recent Registrations -->
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-clock-rotate-left text-amber"></i> Pendaftaran Lembaga Terbaru</h3>
+                        <button class="btn-text" onclick="switchTab('organizations')">Lihat Semua <i class="fa-solid fa-arrow-right"></i></button>
+                    </div>
+                    <div class="panel-body" id="quick-org-list">
+                        <!-- Org Quick List -->
+                        <% if (state.organizations.length === 0) { %>
+                            <div class="empty-state">Belum ada pendaftaran lembaga.</div>
+                        <% } else { %>
+                            <% state.organizations.slice(0, 5).forEach(org => { %>
+                                <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--border-color);">
+                                    <div>
+                                        <div style="font-weight:700; font-size:13.5px;"><%= org.name %></div>
+                                        <div style="font-size:11.5px; color:var(--text-muted);">PIC: <%= org.pic_name %> (<%= org.pic_phone %>)</div>
+                                    </div>
+                                    <div style="text-align:right;">
+                                        <span class="code-pill"><%= org.teacher_code %></span>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Tab 2: Server & Failover Pool -->
+        <section id="tab-servers" class="tab-content">
+            <div class="content-toolbar">
+                <div class="search-box">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" placeholder="Cari nama cluster, IP, domain LiveKit..." id="search-servers" oninput="renderServersTable()">
+                </div>
+                <button class="btn btn-primary" onclick="openAddServerModal()">
+                    <i class="fa-solid fa-plus"></i> <span>Tambah Server VPS</span>
+                </button>
+            </div>
+
+            <div class="server-cards-grid" id="servers-grid"></div>
+        </section>
+
+        <!-- Tab 3: Batch Manager -->
+        <section id="tab-batches" class="tab-content">
+            <div class="content-toolbar">
+                <div class="search-box">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" placeholder="Cari nama batch..." id="search-batches" oninput="renderBatchesTable()">
+                </div>
+                <button class="btn btn-primary" onclick="openModal('modal-add-batch')">
+                    <i class="fa-solid fa-plus"></i> <span>Buat Batch Baru</span>
+                </button>
+            </div>
+
+            <div class="table-container">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Nama Batch</th>
+                            <th>Tipe Paket</th>
+                            <th>Server Utama (Primary)</th>
+                            <th>Kapasitas Slot</th>
+                            <th>Status</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="batches-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Tab 4: Ustadz & Lembaga -->
+        <section id="tab-organizations" class="tab-content">
+            <div class="content-toolbar">
+                <div class="search-box">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" placeholder="Cari nama lembaga, ustadz, kontak..." id="search-orgs" oninput="renderOrganizationsTable()">
+                </div>
+                <button class="btn btn-primary" onclick="openModal('modal-add-org')">
+                    <i class="fa-solid fa-plus"></i> <span>Daftarkan Lembaga Baru</span>
+                </button>
+            </div>
+
+            <div class="table-container">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Nama Lembaga / Ustadz</th>
+                            <th>Paket Lisensi</th>
+                            <th>Kode Guru</th>
+                            <th>Kode Santri</th>
+                            <th>Hardware Guru</th>
+                            <th>Masa Aktif</th>
+                            <th>Status</th>
+                            <th>Aksi & WhatsApp</th>
+                        </tr>
+                    </thead>
+                    <tbody id="orgs-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Tab 5: Device Binding Manager -->
+        <section id="tab-devices" class="tab-content">
+            <div class="content-toolbar">
+                <div class="search-box">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" placeholder="Cari Device ID Hardware..." id="search-devices" oninput="renderDevicesTable()">
+                </div>
+            </div>
+
+            <div class="table-container">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Lembaga Terdaftar</th>
+                            <th>Hardware Device ID (Anonim)</th>
+                            <th>Status Lock</th>
+                            <th>Waktu Binding</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="devices-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Tab 6: Supabase Config -->
+        <section id="tab-settings" class="tab-content">
+            <div class="dashboard-grid">
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-key text-amber"></i> Pengaturan Koneksi Supabase</h3>
+                    </div>
+                    <div class="panel-body">
+                        <div class="form-group">
+                            <label>Supabase Project URL</label>
+                            <input type="text" id="cfg-supabase-url" placeholder="https://your-project.supabase.co" value="<%= supabaseConfig.url %>">
+                        </div>
+                        <div class="form-group">
+                            <label>Supabase Service Role Key / Secret Key</label>
+                            <input type="password" id="cfg-supabase-key" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." value="<%= supabaseConfig.key %>">
+                        </div>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px;">
+                            <button class="btn btn-primary" onclick="saveSupabaseConfig()">
+                                <i class="fa-solid fa-floppy-disk"></i> Simpan & Hubungkan
+                            </button>
+                            <button class="btn btn-emerald" onclick="syncAllToCloud()">
+                                <i class="fa-solid fa-cloud-arrow-up"></i> Sync Semua Data ke Cloud
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <h3><i class="fa-solid fa-shield-halved text-emerald"></i> Izin Akses Tabel (PostgreSQL Permissions)</h3>
+                    </div>
+                    <div class="panel-body">
+                        <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px; line-height:1.5;">
+                            Jika diperlukan, jalankan 4 baris <strong>GRANT</strong> ini di <strong>SQL Editor Supabase</strong>:
+                        </p>
+                        <textarea class="wa-textarea" style="font-size:11px; height:120px;" readonly>
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL ROUTINES IN SCHEMA public TO anon, authenticated, service_role;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+                        </textarea>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- MODAL 1: Tambah / Edit Server VPS -->
+    <div id="modal-add-server" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 id="modal-server-title"><i class="fa-solid fa-server text-emerald"></i> Tambah Server VPS / LiveKit</h3>
+                <button class="modal-close" onclick="closeModal('modal-add-server')">&times;</button>
+            </div>
+            <form id="form-add-server" onsubmit="handleSaveServer(event); return false;">
+                <input type="hidden" id="srv-id" value="">
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Nama Cluster Server</label>
+                        <input type="text" id="srv-name" required placeholder="Contoh: VPS Cluster Singapore 01">
+                    </div>
+                    <div class="form-group">
+                        <label>LiveKit WebSocket URL</label>
+                        <input type="text" id="srv-url" required placeholder="wss://livekit-sg1.domainanda.com">
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label>LiveKit API Key</label>
+                            <input type="text" id="srv-key" required placeholder="APIxxxxxx">
+                        </div>
+                        <div class="form-group">
+                            <label>LiveKit API Secret</label>
+                            <input type="password" id="srv-secret" required placeholder="Secretxxxxxx">
+                        </div>
+                    </div>
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label>Tipe Server</label>
+                            <select id="srv-type">
+                                <option value="primary">Server Utama (Primary)</option>
+                                <option value="backup">Server Cadangan (Backup)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Prioritas</label>
+                            <select id="srv-priority">
+                                <option value="1">Priority 1 (Utama)</option>
+                                <option value="2">Priority 2 (Cadangan 1)</option>
+                                <option value="3">Priority 3 (Cadangan 2)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Status Jaringan</label>
+                            <select id="srv-status">
+                                <option value="online">Online (Aktif)</option>
+                                <option value="offline">Offline (Nonaktif)</option>
+                                <option value="maintenance">Maintenance</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Maksimal Kapasitas Kamar / VPS</label>
+                        <input type="number" id="srv-capacity" value="20" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" onclick="closeModal('modal-add-server')">Batal</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-save"></i> Simpan Server</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Tambah Batch Baru -->
+    <div id="modal-add-batch" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-layer-group text-purple"></i> Buat Batch Pendaftaran Baru</h3>
+                <button class="modal-close" onclick="closeModal('modal-add-batch')">&times;</button>
+            </div>
+            <form id="form-add-batch" onsubmit="handleSaveBatch(event); return false;">
+                <div class="modal-body">
+                    <div class="form-group">
+                        <label>Nama Batch</label>
+                        <input type="text" id="batch-name" required placeholder="Contoh: Batch Ramadhan - Personal Ustadz">
+                    </div>
+                    <div class="form-group">
+                        <label>Tipe Paket Batch</label>
+                        <select id="batch-package" onchange="autoSetBatchSlots()">
+                            <option value="trial_3_days">Free Trial 3 Hari</option>
+                            <option value="personal">Paket Personal (15-20 Ustadz / VPS)</option>
+                            <option value="lembaga_5">Paket Lembaga Kecil (4 Lembaga @ 5 Guru)</option>
+                            <option value="lembaga_10">Paket Lembaga Kecil (2 Lembaga @ 10 Guru)</option>
+                            <option value="lembaga_besar">Paket Lembaga Besar (1 Dedicated VPS)</option>
+                            <option value="yayasan_lkp">Paket Yayasan / LKP (Enterprise)</option>
+                        </select>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label>Server Utama (Primary VPS)</label>
+                            <select id="batch-primary-srv" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Kapasitas Slot Pendaftaran</label>
+                            <input type="number" id="batch-slots" required value="20">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" onclick="closeModal('modal-add-batch')">Batal</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-save"></i> Buat Batch</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Daftarkan Lembaga & Generate Kredensial -->
+    <div id="modal-add-org" class="modal-overlay">
+        <div class="modal-card modal-lg">
+            <div class="modal-header">
+                <h3><i class="fa-solid fa-mosque text-blue"></i> Pendaftaran Ustadz / Lembaga Baru</h3>
+                <button class="modal-close" onclick="closeModal('modal-add-org')">&times;</button>
+            </div>
+            <form id="form-add-org" onsubmit="handleSaveOrg(event); return false;">
+                <div class="modal-body">
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label>Nama Lembaga / Nama Ustadz</label>
+                            <input type="text" id="org-name" required placeholder="Contoh: Abu Salahuddin / Ma'had Al-Falah" oninput="autoGenerateCodes()">
+                        </div>
+                        <div class="form-group">
+                            <label>Tipe Pendaftar</label>
+                            <select id="org-type" onchange="autoSetMaxTeachers()">
+                                <option value="personal">Personal (Ustadz Mandiri)</option>
+                                <option value="lembaga">Lembaga / Ma'had</option>
+                                <option value="yayasan">Yayasan / LKP</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label>Nama PIC Pendaftar</label>
+                            <input type="text" id="org-pic-name" required placeholder="Contoh: Ustadz Abu Salahuddin">
+                        </div>
+                        <div class="form-group">
+                            <label>No. WhatsApp PIC (628xxx)</label>
+                            <input type="text" id="org-pic-phone" required placeholder="Contoh: 628123456789">
+                        </div>
+                    </div>
+                    <div class="form-grid-3">
+                        <div class="form-group">
+                            <label>Pilih Batch Pendaftaran</label>
+                            <select id="org-batch" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label>Paket Langganan</label>
+                            <select id="org-package" onchange="autoSetMaxTeachers()">
+                                <option value="trial_3_days">Trial 3 Hari</option>
+                                <option value="personal">Personal (1 Guru)</option>
+                                <option value="lembaga_5">Lembaga Kecil (5 Guru)</option>
+                                <option value="lembaga_10">Lembaga Kecil (10 Guru)</option>
+                                <option value="lembaga_besar">Lembaga Besar (20 Guru)</option>
+                                <option value="yayasan_lkp">Yayasan / LKP (Custom)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Kuota Device Guru</label>
+                            <input type="number" id="org-max-teachers" required value="1">
+                        </div>
+                    </div>
+                    <div class="form-grid-2">
+                        <div class="form-group">
+                            <label>Masa Aktif</label>
+                            <select id="org-duration">
+                                <option value="3_days">3 Hari (Free Trial)</option>
+                                <option value="1_month" selected>1 Bulan</option>
+                                <option value="3_months">3 Bulan</option>
+                                <option value="6_months">6 Bulan</option>
+                                <option value="12_months">1 Tahun</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Prefix Kustom (Opsional / Kosongkan untuk Acak Penuh)</label>
+                            <div class="input-inline">
+                                <input type="text" id="code-prefix" placeholder="Kosongkan untuk acak penuh..." oninput="autoGenerateCodes()">
+                                <button type="button" class="btn btn-outline" onclick="randomizeCode()"><i class="fa-solid fa-shuffle"></i> Random</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Kode Preview Box -->
+                    <div class="codes-preview-box">
+                        <div class="code-preview-item">
+                            <span class="badge badge-guru"><i class="fa-solid fa-chalkboard-user"></i> Master Kode Guru</span>
+                            <h4 id="preview-teacher-code">GURU-XXXXX</h4>
+                            <small id="teacher-code-note">Terkunci ke maksimal <b id="preview-max-teachers">1</b> Device HP</small>
+                        </div>
+                        <div class="code-preview-item">
+                            <span class="badge badge-santri"><i class="fa-solid fa-user-graduate"></i> Master Kode Santri</span>
+                            <h4 id="preview-student-code">SANTRI-XXXXX</h4>
+                            <small id="student-code-note">Didistribusikan ke santri untuk aktivasi aplikasi</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" onclick="closeModal('modal-add-org')">Batal</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i> Daftarkan & Buat Kredensial</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 4: Preview WhatsApp Template -->
+    <div id="modal-wa-preview" class="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3><i class="fa-brands fa-whatsapp text-emerald"></i> Template Pesan WhatsApp Resmi</h3>
+                <button class="modal-close" onclick="closeModal('modal-wa-preview')">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted" style="font-size:12px; margin-bottom:8px;">Pesan WhatsApp ini telah disiapkan secara otomatis untuk dikirimkan langsung ke PIC / Ustadz:</p>
+                <textarea id="wa-message-text" rows="12" class="wa-textarea" readonly></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" onclick="closeModal('modal-wa-preview')">Tutup</button>
+                <button type="button" class="btn btn-emerald" onclick="copyWhatsAppMessage()">
+                    <i class="fa-solid fa-copy"></i> Salin Pesan
+                </button>
+                <a id="btn-open-wa" href="#" target="_blank" class="btn btn-primary">
+                    <i class="fa-brands fa-whatsapp"></i> Buka WhatsApp
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Client Script -->
+    <script src="/js/client.js"></script>
+</body>
+</html>
