@@ -1,12 +1,21 @@
 {
+    "id": "/?source=pwa",
     "name": "Wasl - Platform Talaqqi & Tahsin Al-Qur'an",
     "short_name": "Wasl",
-    "start_url": ".",
+    "start_url": "./",
+    "scope": "./",
     "display": "standalone",
     "background_color": "#050811",
     "theme_color": "#0F172A",
     "description": "Platform Talaqqi & Tahsin Al-Qur'an Interaktif Real-Time",
     "orientation": "any",
+    "lang": "id",
+    "dir": "ltr",
+    "categories": [
+        "education",
+        "lifestyle",
+        "utilities"
+    ],
     "prefer_related_applications": false,
     "icons": [
         {
