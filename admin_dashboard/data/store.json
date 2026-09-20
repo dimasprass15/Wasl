@@ -102,7 +102,7 @@
       "updated_at": "2026-09-20T03:53:18.407447+00:00",
       "teacher_code": "GURU-UH-6ZV5MP",
       "student_code": "SANTRI-UH-QZ7893",
-      "bound_teachers_count": 0
+      "bound_teachers_count": 1
     },
     {
       "id": "75a56524-9a39-460f-97a1-355f62d0ff96",
@@ -122,5 +122,14 @@
       "bound_teachers_count": 0
     }
   ],
-  "devices": []
+  "devices": [
+    {
+      "id": "b6147a97-1640-43ed-90cb-b27a0c768fb1",
+      "org_id": "114e7daf-5a30-4fff-b2ec-5e01eb359d89",
+      "device_id": "GEN-303f38b4-6e89-43",
+      "is_active": true,
+      "bound_at": "2026-09-20T10:20:59.779994+00:00",
+      "org_name": "Ustadz Habibi"
+    }
+  ]
 }
