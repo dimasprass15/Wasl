@@ -28,7 +28,7 @@ class LivekitService {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final payload = {
       'exp': now + ttlSeconds,
-      'nbf': now - 5,
+      'nbf': now - 60, // 60-second leeway to accommodate client device clock skew
       'iss': key,
       'sub': participantIdentity,
       'name': participantName,

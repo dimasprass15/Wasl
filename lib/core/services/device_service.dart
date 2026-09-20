@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -19,7 +20,9 @@ class DeviceService {
     String generatedId = '';
 
     try {
-      if (Platform.isAndroid) {
+      if (kIsWeb) {
+        generatedId = 'WEB-${const Uuid().v4().replaceAll('-', '').substring(0, 16)}';
+      } else if (Platform.isAndroid) {
         final androidInfo = await _deviceInfo.androidInfo;
         // Menggunakan kombinasi Android ID & Serial Fingerprint
         generatedId = 'AND-${androidInfo.id}-${androidInfo.model.replaceAll(' ', '_')}';
@@ -42,6 +45,9 @@ class DeviceService {
 
   /// Mendapatkan nama model perangkat manusiawi (Contoh: Samsung S23, iPhone 14)
   static Future<String> getDeviceModelName() async {
+    if (kIsWeb) {
+      return 'Web Browser';
+    }
     try {
       if (Platform.isAndroid) {
         final androidInfo = await _deviceInfo.androidInfo;
@@ -56,3 +62,4 @@ class DeviceService {
     return 'Mobile Device';
   }
 }
+

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -173,7 +174,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   double _lastMeasuredFontMultiplier = 1.0;
 
   // Live Timer & Realtime Binding
-  int _sessionSeconds = 0;
+  final ValueNotifier<int> _sessionSecondsNotifier = ValueNotifier<int>(0);
   Timer? _timer;
   Timer? _heartbeatTimer;
   Timer? _teacherWatchdogTimer;
@@ -211,8 +212,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       final now = DateTime.now().millisecondsSinceEpoch;
       final diff = now - _lastTeacherHeartbeatReceivedTime;
 
-      // Jika tidak ada detak sinyal dari Ustadz lebih dari 12 detik
-      if (diff > 12000) {
+      // Jika tidak ada detak sinyal dari Ustadz lebih dari 15 detik
+      if (diff > 15000) {
         if (!_isTeacherReconnecting) {
           setState(() {
             _isRemoteGuruLive = false;
@@ -243,7 +244,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _recordTeacherHeartbeat() {
     _lastTeacherHeartbeatReceivedTime = DateTime.now().millisecondsSinceEpoch;
-    if (_isTeacherReconnecting && mounted) {
+    if ((_isTeacherReconnecting || !_isRemoteGuruLive) && mounted) {
       setState(() {
         _isTeacherReconnecting = false;
         _isRemoteGuruLive = true;
@@ -308,6 +309,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _livekitListener?.dispose();
     _livekitRoom?.disconnect();
     _livekitRoom?.dispose();
+    _sessionSecondsNotifier.dispose();
 
     super.dispose();
   }
@@ -460,31 +462,37 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     if (!mounted || widget.isGuru) return;
     final isMushaf = data['is_mushaf_open'] as bool?;
     final fontMult = (data['font_multiplier'] as num?)?.toDouble();
+    final surahNum = (data['current_surah_number'] != null
+        ? int.tryParse(data['current_surah_number'].toString())
+        : null);
 
-    if (fontMult != null && fontMult >= 0.8 && fontMult <= 1.8) {
-      setState(() {
-        _mushafFontSizeMultiplier = fontMult;
-        _lastMeasuredFontMultiplier = 0.0; // Force recalculate
-      });
+    bool shouldSetState = false;
+
+    if (fontMult != null && fontMult >= 0.8 && fontMult <= 1.8 && fontMult != _mushafFontSizeMultiplier) {
+      _mushafFontSizeMultiplier = fontMult;
+      _lastMeasuredFontMultiplier = 0.0; // Force recalculate
+      shouldSetState = true;
     }
 
     if (isMushaf == true) {
-      final surahNum = (data['current_surah_number'] != null
-          ? int.tryParse(data['current_surah_number'].toString())
-          : null);
       if (surahNum != null && surahNum != _currentSurahNumber) {
         await _loadSurahVerses(surahNum, broadcast: false);
+        shouldSetState = true;
       }
-      setState(() {
+      if (!_isMushafOpen || _canvasMode != TalaqqiCanvasMode.mushaf) {
         _isMushafOpen = true;
         _canvasMode = TalaqqiCanvasMode.mushaf;
-      });
-    } else if (isMushaf == false) {
-      if (_canvasMode == TalaqqiCanvasMode.mushaf) {
-        setState(() {
-          _isMushafOpen = false;
-        });
+        shouldSetState = true;
       }
+    } else if (isMushaf == false) {
+      if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf) {
+        _isMushafOpen = false;
+        shouldSetState = true;
+      }
+    }
+
+    if (shouldSetState && mounted) {
+      setState(() {});
     }
   }
 
@@ -572,7 +580,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         onStudentInteraction: (data) {
           if (mounted) {
             final action = data['action'] as String?;
-            final isJoin = action == 'join';
             final isLeave = action == 'leave';
             final sId = (data['student_id'] ?? data['santri_name'] ?? 'santri').toString();
             final sName = (data['santri_name'] ?? 'Santri').toString();
@@ -597,7 +604,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             }
 
             final participantKey = _normalizeParticipantKey(sId.isNotEmpty ? sId : sName);
-            if (isJoin || _isRemoteSantriOnline || _halaqohRoster.containsKey(participantKey)) {
+            if (sName.isNotEmpty && sName.trim().isNotEmpty) {
               final wasOnline = _isRemoteSantriOnline;
               setState(() {
                 _upsertHalaqohParticipant(
@@ -885,12 +892,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                     (p) => p.identity.startsWith('guru') || (!widget.isGuru && _livekitRoom!.remoteParticipants.isNotEmpty)) ??
                 false;
 
-            if (data['is_live'] == true && hasGuruInLivekit) {
+            final isLiveInPayload = data['is_live'] == true;
+            if (isLiveInPayload || hasGuruInLivekit) {
               _recordTeacherHeartbeat();
             }
 
             final newTeacherName = (data['teacher_name'] as String?)?.isNotEmpty == true ? (data['teacher_name'] as String) : _remoteGuruName;
-            final newIsLive = (_isTeacherReconnecting && !hasGuruInLivekit) ? false : (hasGuruInLivekit || (data['is_live'] == true));
+            final newIsLive = hasGuruInLivekit || isLiveInPayload;
             final newMicOn = data.containsKey('teacher_mic_on') ? data['teacher_mic_on'] == true : _isRemoteGuruMicOn;
             final newCamOn = data.containsKey('teacher_camera_on') ? data['teacher_camera_on'] == true : _isRemoteGuruCameraOn;
             final newSpotId = widget.classType == 'halaqoh' ? (data['spotlighted_student_id'] as String?) : _spotlightedStudentId;
@@ -1414,9 +1422,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   void _startTimer() {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) {
-        setState(() {
-          _sessionSeconds++;
-        });
+        _sessionSecondsNotifier.value++;
       }
     });
   }
@@ -2180,11 +2186,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         }
       }
 
-      // Default audio output ke loudspeaker agar suara tilawah terdengar jelas
-      try {
-        await Hardware.instance.setSpeakerphoneOn(true);
-      } catch (e) {
-        debugPrint('[Wasl LiveKit] Hardware speakerphone init error: $e');
+      // Default audio output ke loudspeaker agar suara tilawah terdengar jelas (Mobile only)
+      if (!kIsWeb) {
+        try {
+          await Hardware.instance.setSpeakerphoneOn(true);
+        } catch (e) {
+          debugPrint('[Wasl LiveKit] Hardware speakerphone init error: $e');
+        }
       }
 
       // Untuk Ustadz (Guru), kamera otomatis diaktifkan saat memulai sesi
@@ -3419,14 +3427,19 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'LIVE ${_formatDuration(_sessionSeconds)}',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: 0.5,
-                  ),
+                ValueListenableBuilder<int>(
+                  valueListenable: _sessionSecondsNotifier,
+                  builder: (context, seconds, _) {
+                    return Text(
+                      'LIVE ${_formatDuration(seconds)}',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: 0.5,
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(width: 10),
                 Container(

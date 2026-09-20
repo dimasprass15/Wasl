@@ -255,7 +255,7 @@ class SupabaseService {
     try {
       final ch = _client!.channel(
         'halaqoh_$orgId',
-        opts: const RealtimeChannelConfig(self: true),
+        opts: const RealtimeChannelConfig(self: false),
       );
       _activeChannels[orgId] = ch;
 
@@ -655,7 +655,7 @@ class SupabaseService {
     bool isJoin = false,
   }) async {
     final payload = {
-      if (isJoin) 'action': 'join',
+      'action': isJoin ? 'join' : 'heartbeat',
       'santri_name': santriName,
       'hand_raised': handRaised,
       'student_mic_on': micOn ?? false,
