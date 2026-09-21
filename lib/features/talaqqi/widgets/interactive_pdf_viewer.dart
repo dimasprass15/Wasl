@@ -75,13 +75,23 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   void didUpdateWidget(covariant InteractivePdfViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Jika murid menerima update halaman dari ustadz
-    if (!widget.isTeacher && widget.syncState.currentPage != oldWidget.syncState.currentPage) {
-      if (_pdfController.isReady && _currentPage != widget.syncState.currentPage) {
-        _pdfController.goToPage(pageNumber: widget.syncState.currentPage);
-        setState(() {
-          _currentPage = widget.syncState.currentPage;
-        });
+    // Jika murid menerima update halaman atau zoom dari ustadz
+    if (!widget.isTeacher) {
+      if (widget.syncState.currentPage != oldWidget.syncState.currentPage) {
+        if (_pdfController.isReady && _currentPage != widget.syncState.currentPage) {
+          _pdfController.goToPage(pageNumber: widget.syncState.currentPage);
+          setState(() {
+            _currentPage = widget.syncState.currentPage;
+          });
+        }
+      }
+      if ((widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.02) {
+        if (_pdfController.isReady) {
+          _pdfController.setZoom(
+            _pdfController.centerPosition,
+            widget.syncState.zoomScale,
+          );
+        }
       }
     }
   }
@@ -456,8 +466,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         icon: const Icon(Icons.zoom_out, color: Colors.white70, size: 20),
                         tooltip: 'Perkecil',
                         onPressed: () {
-                          _pdfController.zoomDown();
-                          _notifySync(zoom: (_pdfController.currentZoom * 0.85).clamp(0.5, 3.0));
+                          final targetZoom = (_pdfController.currentZoom / 1.25).clamp(0.8, 3.5);
+                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
+                          _notifySync(zoom: targetZoom);
                         },
                       ),
 
@@ -466,8 +477,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         icon: const Icon(Icons.zoom_in, color: Colors.white, size: 20),
                         tooltip: 'Perbesar',
                         onPressed: () {
-                          _pdfController.zoomUp();
-                          _notifySync(zoom: (_pdfController.currentZoom * 1.15).clamp(0.5, 3.0));
+                          final targetZoom = (_pdfController.currentZoom * 1.25).clamp(0.8, 3.5);
+                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
+                          _notifySync(zoom: targetZoom);
                         },
                       ),
                     ],
@@ -499,7 +511,16 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             setState(() {
               _totalPages = document.pages.length;
             });
-            _notifySync(page: _currentPage);
+            if (widget.isTeacher) {
+              _notifySync(page: _currentPage);
+            } else {
+              if (widget.syncState.currentPage > 1) {
+                controller.goToPage(pageNumber: widget.syncState.currentPage);
+              }
+              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
+                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
+              }
+            }
           },
           onPageChanged: (page) {
             if (page != null && page != _currentPage) {
@@ -526,7 +547,16 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             setState(() {
               _totalPages = document.pages.length;
             });
-            _notifySync(page: _currentPage);
+            if (widget.isTeacher) {
+              _notifySync(page: _currentPage);
+            } else {
+              if (widget.syncState.currentPage > 1) {
+                controller.goToPage(pageNumber: widget.syncState.currentPage);
+              }
+              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
+                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
+              }
+            }
           },
           onPageChanged: (page) {
             if (page != null && page != _currentPage) {

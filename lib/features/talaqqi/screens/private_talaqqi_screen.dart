@@ -213,6 +213,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     if (widget.initialPdfs != null && widget.initialPdfs!.isNotEmpty) {
       _sessionPdfs = List.from(widget.initialPdfs!);
       _activePdf = _sessionPdfs.first;
+      _canvasMode = TalaqqiCanvasMode.pdf;
+      _isMushafOpen = true;
       _pdfSyncState = PdfSyncState(
         activePdfId: _activePdf!.id,
         activePdfUrl: _activePdf!.publicUrl,
@@ -221,7 +223,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     }
 
     _startTimer();
-    _loadSurahVerses(1);
+    if (widget.isGuru || widget.initialPdfs == null || widget.initialPdfs!.isEmpty) {
+      _loadSurahVerses(1, broadcast: false);
+    }
     _initTalaqqiSessionBinding();
     _initLiveKitSFU();
     if (!widget.isGuru) {
@@ -611,6 +615,33 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   _remoteVideoTrack = null;
                 }
               });
+              if (!_isEndingSessionForAll) {
+                SupabaseService.setTalaqqiSessionState(
+                  orgId: _effectiveOrgId,
+                  teacherName: widget.guruName,
+                  roomName: 'halaqoh_$_effectiveOrgId',
+                  isLive: true,
+                  classType: widget.classType,
+                  halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+                  surahNumber: _currentSurahNumber,
+                  surahName: _currentSurahName,
+                  isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+                  isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+                  canvasMode: _canvasMode.name,
+                  activePdfUrl: _activePdf?.publicUrl,
+                  activePdfName: _activePdf?.fileName,
+                  activePdfId: _activePdf?.id,
+                  fontMultiplier: _mushafFontSizeMultiplier,
+                  activeStudentCount: _effectiveClassType == 'halaqoh'
+                      ? _halaqohRoster.length
+                      : (_isRemoteSantriOnline ? 1 : 0),
+                  activeStudentName: _effectiveClassType == 'halaqoh'
+                      ? (_spotlightedStudentName ?? '')
+                      : (_isRemoteSantriOnline ? _remoteSantriName : ''),
+                  spotlightedStudentId: _spotlightedStudentId,
+                  spotlightedStudentName: _spotlightedStudentName,
+                );
+              }
               return;
             }
 
@@ -874,10 +905,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           });
         }
 
-        if (surahNum != null && surahNum != _currentSurahNumber) {
-          await _loadSurahVerses(surahNum, broadcast: false);
-        }
-
         if (active['canvas_mode'] == 'pdf' || (active['active_pdf_url'] != null && active['active_pdf_url'].toString().isNotEmpty)) {
           _applyPdfSync(active);
         } else if (active['is_whiteboard'] == true || active['canvas_mode'] == 'whiteboard') {
@@ -890,6 +917,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             _isMushafOpen = true;
             _canvasMode = TalaqqiCanvasMode.mushaf;
           });
+        }
+
+        if (surahNum != null && surahNum != _currentSurahNumber) {
+          await _loadSurahVerses(surahNum, broadcast: false);
         }
 
         if (active.containsKey('spotlighted_student_id') && widget.classType == 'halaqoh') {

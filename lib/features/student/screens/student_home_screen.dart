@@ -93,19 +93,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         ? rawTitle
         : (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private');
 
-    // Jaga persistensi activeStudentCount & activeStudentName agar tidak berkedip saat heartbeat ustadz
     int studentCount = _activeStudentCount;
-    if (!isLive) {
-      studentCount = 0;
-    } else if (data.containsKey('active_student_count') && data['active_student_count'] != null) {
-      studentCount = (data['active_student_count'] as num).toInt();
-    }
-
     String studentName = _activeStudentName;
     if (!isLive) {
+      studentCount = 0;
       studentName = '';
-    } else if (data.containsKey('active_student_name') && data['active_student_name'] != null) {
-      studentName = data['active_student_name'].toString().trim();
+    } else {
+      if (data.containsKey('active_student_count') && data['active_student_count'] != null) {
+        studentCount = (data['active_student_count'] as num).toInt();
+      }
+      if (data.containsKey('active_student_name')) {
+        studentName = (data['active_student_name'] ?? '').toString().trim();
+      }
     }
 
     if (_isTeacherLive != isLive ||
@@ -512,7 +511,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _activeHalaqohName.toLowerCase().contains('halaqoh');
     final isPrivateOccupied = !isHalaqoh &&
         _activeStudentCount > 0 &&
-        (_activeStudentName.isEmpty || _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase());
+        _activeStudentName.trim().isNotEmpty &&
+        _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
 
     if (isPrivateOccupied) {
       _showRoomOccupiedInfo();
@@ -532,6 +532,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       ),
     );
     if (mounted) {
+      setState(() {
+        _activeStudentCount = 0;
+        _activeStudentName = '';
+      });
       _loadSessionAndOrgData();
     }
   }
@@ -843,7 +847,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                           final currentClassName = isHalaqoh ? 'Kelas Halaqoh' : 'Kelas Private';
                           final isPrivateOccupied = !isHalaqoh &&
                               _activeStudentCount > 0 &&
-                              (_activeStudentName.isEmpty || _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase());
+                              _activeStudentName.trim().isNotEmpty &&
+                              _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
 
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
