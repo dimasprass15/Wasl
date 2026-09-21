@@ -656,6 +656,9 @@
             localStorage.setItem('wasl_pwa_last_updated_version', currentVer);
           } else if (!lastVer) {
             localStorage.setItem('wasl_app_installed_version', currentVer);
+            localStorage.setItem('wasl_pwa_pending_update_notice', 'true');
+            localStorage.setItem('wasl_pwa_last_updated_time', new Date().toISOString());
+            localStorage.setItem('wasl_pwa_last_updated_version', currentVer);
           }
         })
         .catch(function () {});
