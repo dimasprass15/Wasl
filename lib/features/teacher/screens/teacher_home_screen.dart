@@ -145,6 +145,29 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     }
   }
 
+  bool _isSessionPayloadFresh(Map<String, dynamic> data) {
+    if (data['is_live'] != true) return false;
+    final rawUpdatedAt = data['updated_at'];
+    if (rawUpdatedAt == null) return true;
+    try {
+      final rawStr = rawUpdatedAt.toString().trim();
+      DateTime? dt;
+      if (rawStr.endsWith('Z') || rawStr.contains('+') || RegExp(r'-\d\d:\d\d').hasMatch(rawStr)) {
+        dt = DateTime.tryParse(rawStr)?.toUtc();
+      } else {
+        final p = DateTime.tryParse(rawStr);
+        if (p != null) {
+          dt = DateTime.utc(p.year, p.month, p.day, p.hour, p.minute, p.second);
+        }
+      }
+      if (dt != null) {
+        final diff = DateTime.now().toUtc().difference(dt).inSeconds;
+        return diff <= 45;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   Future<void> _checkActiveSession() async {
     if (_orgId.isEmpty) return;
     // Jika guru baru saja mengakhiri sesi dalam 10 detik terakhir,
@@ -161,16 +184,31 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     try {
       final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && mounted) {
-        final isLive = active['is_live'] == true;
+        final isLive = _isSessionPayloadFresh(active);
         final classType = active['class_type'] ?? 'private';
-        setState(() {
-          _isSessionLive = isLive;
-          _activeSessionClassType = classType;
-          if (isLive) {
-            _selectedClassType = classType;
-          }
-        });
-      } else if (mounted) {
+
+        // Jika di DB masih tercatat is_live: true tapi sudah mati/stale (> 45s),
+        // bersihkan status di DB agar tidak memicu flicker berulang
+        if (active['is_live'] == true && !isLive) {
+          SupabaseService.setTalaqqiSessionState(
+            orgId: _orgId,
+            teacherName: _displayName,
+            roomName: 'room_$_orgId',
+            isLive: false,
+            classType: classType,
+          );
+        }
+
+        if (_isSessionLive != isLive || _activeSessionClassType != classType) {
+          setState(() {
+            _isSessionLive = isLive;
+            _activeSessionClassType = classType;
+            if (isLive) {
+              _selectedClassType = classType;
+            }
+          });
+        }
+      } else if (mounted && _isSessionLive) {
         setState(() {
           _isSessionLive = false;
         });
@@ -190,15 +228,17 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               data['is_live'] == true) {
             return;
           }
-          final isLive = data['is_live'] == true;
+          final isLive = _isSessionPayloadFresh(data);
           final classType = data['class_type'] ?? 'private';
-          setState(() {
-            _isSessionLive = isLive;
-            _activeSessionClassType = classType;
-            if (isLive) {
-              _selectedClassType = classType;
-            }
-          });
+          if (_isSessionLive != isLive || _activeSessionClassType != classType) {
+            setState(() {
+              _isSessionLive = isLive;
+              _activeSessionClassType = classType;
+              if (isLive) {
+                _selectedClassType = classType;
+              }
+            });
+          }
         }
       },
     );
