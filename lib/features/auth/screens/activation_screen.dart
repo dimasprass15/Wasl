@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/deep_link_service.dart';
 import '../../../core/services/supabase_service.dart';
+import '../../../core/services/app_update_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
@@ -29,6 +30,16 @@ class _ActivationScreenState extends State<ActivationScreen> {
   final _codeController = TextEditingController();
 
   bool _isLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppUpdateService.showUpdateDialogIfNeeded(context);
+      }
+    });
+  }
 
   @override
   void dispose() {

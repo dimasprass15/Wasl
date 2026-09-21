@@ -119,10 +119,18 @@
       "updated_at": "2026-09-19T15:50:36.952352+00:00",
       "teacher_code": "GURU-TAHS-7CPGCZ",
       "student_code": "SANTRI-TAHS-3A897Y",
-      "bound_teachers_count": 0
+      "bound_teachers_count": 1
     }
   ],
   "devices": [
+    {
+      "id": "5cba61e3-8b4c-470f-b364-c282283aa8d8",
+      "org_id": "75a56524-9a39-460f-97a1-355f62d0ff96",
+      "device_id": "WEB-0e5da468e6f1415b",
+      "is_active": true,
+      "bound_at": "2026-09-21T05:58:42.470782+00:00",
+      "org_name": "Tahseena"
+    },
     {
       "id": "b6147a97-1640-43ed-90cb-b27a0c768fb1",
       "org_id": "114e7daf-5a30-4fff-b2ec-5e01eb359d89",

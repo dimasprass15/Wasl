@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/supabase_service.dart';
+import '../../../core/services/app_update_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
@@ -44,6 +45,11 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (mounted && _orgId.isNotEmpty) {
         _checkActiveSession();
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppUpdateService.showUpdateDialogIfNeeded(context);
       }
     });
   }
