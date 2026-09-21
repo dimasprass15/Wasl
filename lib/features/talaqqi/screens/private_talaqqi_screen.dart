@@ -66,6 +66,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   bool _isSpotlightedByTeacher = false;
   final DateTime _myJoinTime = DateTime.now();
 
+  // Persistent GlobalKeys untuk VideoTrackRenderer agar elemen video di Web tidak dihancurkan
+  // dan dibuat ulang (reparenting) saat berganti antara Solo Stage dan Dual Stage di Halaqoh.
+  final GlobalKey _teacherVideoKey = GlobalKey(debugLabel: 'teacher_video_key');
+  final GlobalKey _studentVideoKey = GlobalKey(debugLabel: 'student_video_key');
+
   String _normalizeParticipantKey(String rawIdOrName) {
     var key = rawIdOrName.trim().toLowerCase();
     if (key.startsWith('santri_')) {
@@ -941,9 +946,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 _isRemoteGuruLive = newIsLive;
                 _isRemoteGuruMicOn = newMicOn;
                 _isRemoteGuruCameraOn = newCamOn;
-                if (!_isRemoteGuruCameraOn) {
-                  _remoteVideoTrack = null;
-                }
                 _spotlightedStudentId = newSpotId;
                 _spotlightedStudentName = newSpotName;
                 _isSpotlightedByTeacher = (_spotlightedStudentName != null &&
@@ -1589,42 +1591,60 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           break;
 
         case 'halaqoh_spotlight':
-          final targetId = data['target_id'] as String?;
-          final targetName = data['target_name'] as String?;
+          final rawTargetId = data['target_id'] as String?;
+          final rawTargetName = data['target_name'] as String?;
           final action = data['action'] as String?;
+
+          final targetId = (rawTargetId != null && rawTargetId.trim().isNotEmpty) ? rawTargetId.trim() : null;
+          final targetName = (rawTargetName != null && rawTargetName.trim().isNotEmpty) ? rawTargetName.trim() : null;
 
           final targetCleanKey = _normalizeParticipantKey(targetId ?? targetName ?? '');
           final targetNameCleanKey = _normalizeParticipantKey(targetName ?? '');
           final myKey = _normalizeParticipantKey(widget.santriName);
 
-          setState(() {
-            if (action == 'start') {
-              _spotlightedStudentId = targetId;
-              _spotlightedStudentName = targetName;
-              _remoteSantriName = targetName ?? 'Santri';
-              _isRemoteSantriOnline = true;
-              for (final p in _halaqohRoster.values) {
-                final pKey = _normalizeParticipantKey(p.id);
-                final pNameKey = _normalizeParticipantKey(p.name);
-                p.isSpotlighted = (pKey == targetCleanKey || pNameKey == targetNameCleanKey || pKey == targetNameCleanKey);
+          final isMe = (targetCleanKey.isNotEmpty && targetCleanKey == myKey) ||
+              (targetNameCleanKey.isNotEmpty && targetNameCleanKey == myKey);
+
+          final nextSpotId = action == 'start' ? targetId : null;
+          final nextSpotName = action == 'start' ? targetName : null;
+          final nextIsSpotlighted = !widget.isGuru && action == 'start' && isMe;
+
+          final hasChanged = _spotlightedStudentId != nextSpotId ||
+              _spotlightedStudentName != nextSpotName ||
+              _isSpotlightedByTeacher != nextIsSpotlighted;
+
+          if (hasChanged) {
+            setState(() {
+              if (action == 'start') {
+                _spotlightedStudentId = targetId;
+                _spotlightedStudentName = targetName;
+                _remoteSantriName = targetName ?? 'Santri';
+                _isRemoteSantriOnline = true;
+                if (!widget.isGuru) {
+                  _isSpotlightedByTeacher = isMe;
+                }
+                for (final p in _halaqohRoster.values) {
+                  final pKey = _normalizeParticipantKey(p.id);
+                  final pNameKey = _normalizeParticipantKey(p.name);
+                  p.isSpotlighted = (pKey == targetCleanKey || pNameKey == targetNameCleanKey || pKey == targetNameCleanKey);
+                }
+              } else {
+                _spotlightedStudentId = null;
+                _spotlightedStudentName = null;
+                if (!widget.isGuru) {
+                  _isSpotlightedByTeacher = false;
+                  _isCameraOn = false;
+                }
+                for (final p in _halaqohRoster.values) {
+                  p.isSpotlighted = false;
+                }
               }
-            } else {
-              _spotlightedStudentId = null;
-              _spotlightedStudentName = null;
-              for (final p in _halaqohRoster.values) {
-                p.isSpotlighted = false;
-              }
-            }
-          });
+            });
+          }
 
           // If current user is the spotlighted student
           if (!widget.isGuru) {
-            final isMe = (targetCleanKey.isNotEmpty && targetCleanKey == myKey) ||
-                (targetNameCleanKey.isNotEmpty && targetNameCleanKey == myKey);
             if (action == 'start' && isMe) {
-              setState(() {
-                _isSpotlightedByTeacher = true;
-              });
               if (mounted) {
                 ScaffoldMessenger.of(context).hideCurrentSnackBar();
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -1653,10 +1673,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 );
               }
             } else if (action == 'end' && _isSpotlightedByTeacher) {
-              setState(() {
-                _isSpotlightedByTeacher = false;
-                _isCameraOn = false;
-              });
               if (_livekitRoom != null) {
                 _livekitRoom!.localParticipant?.setCameraEnabled(false);
               }
@@ -4099,6 +4115,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             : (_isSpotlightedByTeacher ? _isHandRaised : false));
 
     return Container(
+      key: ValueKey('card_${isTeacher ? "teacher" : "student"}'),
       decoration: BoxDecoration(
         color: const Color(0xFF0F172A),
         borderRadius: BorderRadius.circular(20),
@@ -4121,7 +4138,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           children: [
             // 1. Video / Camera / Avatar Background (LiveKit SFU Stream)
             if (videoTrack != null)
-              _buildVideoTrackView(videoTrack, isMirror: isSelf)
+              _buildVideoTrackView(videoTrack, isMirror: isSelf, isTeacher: isTeacher)
             else
               _buildAvatarTile(
                 isTeacher: isTeacher,
@@ -5285,16 +5302,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // ============================================================================
   // LIVEKIT VIDEO TRACK RENDERER (FULL SFU STREAM TATAP MUKA LIVE)
   // ============================================================================
-  Widget _buildVideoTrackView(VideoTrack track, {bool isMirror = false}) {
-    // Gunakan key stabil: jika SID tersedia gunakan itu, jika tidak gunakan
-    // key statis berbasis peran agar widget tidak dihancurkan & dibuat ulang
-    // saat SID berubah di web (yang menyebabkan flicker).
-    final stableKey = (track.sid != null && track.sid!.isNotEmpty)
-        ? 'cam_${track.sid}'
-        : 'cam_livekit_video_${isMirror ? "local" : "remote"}';
+  Widget _buildVideoTrackView(VideoTrack track, {bool isMirror = false, required bool isTeacher}) {
+    // Gunakan GlobalKey stabil berbasis peran (Guru vs Murid) agar widget
+    // tidak pernah dihancurkan dan dibuat ulang (dispose & re-init) saat
+    // berpindah antar layout (misal: dari Solo Stage ke Dual Stage di Halaqoh).
+    // Di Web, unmount memusnahkan elemen HTML <video> dan memicu kedip hitam (flicker).
+    final videoKey = isTeacher ? _teacherVideoKey : _studentVideoKey;
     Widget videoWidget = VideoTrackRenderer(
       track,
-      key: ValueKey(stableKey),
+      key: videoKey,
       fit: VideoViewFit.contain,
     );
 
