@@ -221,15 +221,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _remoteSantriName = widget.santriName;
 
     if (widget.initialPdfs != null && widget.initialPdfs!.isNotEmpty) {
+      // Simpan daftar PDF ke session — tapi JANGAN auto-buka.
+      // Guru harus memilih "Kitab PDF" dari Alat Ajar secara eksplisit.
       _sessionPdfs = List.from(widget.initialPdfs!);
-      _activePdf = _sessionPdfs.first;
-      _canvasMode = TalaqqiCanvasMode.pdf;
-      _isMushafOpen = true;
-      _pdfSyncState = PdfSyncState(
-        activePdfId: _activePdf!.id,
-        activePdfUrl: _activePdf!.publicUrl,
-        activePdfName: _activePdf!.fileName,
-      );
+      _activePdf = _sessionPdfs.first; // Siap sebagai kandidat aktif
+      // _isMushafOpen dan _canvasMode tetap default (false / mushaf)
     }
 
     _startTimer();
@@ -504,8 +500,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         shouldSetState = true;
       }
     } else if (isMushaf == false) {
-      if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf) {
+      // Tutup SEMUA mode (mushaf, whiteboard, pdf) — bukan hanya mushaf.
+      // Sebelumnya hanya cek _canvasMode == mushaf sehingga PDF mode diabaikan.
+      if (_isMushafOpen) {
         _isMushafOpen = false;
+        _canvasMode = TalaqqiCanvasMode.mushaf;
         shouldSetState = true;
       }
     }
@@ -1028,7 +1027,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               });
             }
 
-            if (data['canvas_mode'] == 'pdf' || (data['active_pdf_url'] != null && data['active_pdf_url'].toString().isNotEmpty)) {
+            // KRITIS: Hanya picu PDF sync jika canvas_mode eksplisit 'pdf'.
+            // Jangan pernah picu dari active_pdf_url saja — bisa jadi data stale
+            // dari heartbeat sebelumnya yang menyebabkan PDF re-open setelah ditutup.
+            if (data['canvas_mode'] == 'pdf') {
               _applyPdfSync(data);
             } else if (data['is_whiteboard'] == true || data['canvas_mode'] == 'whiteboard') {
               if (!_isMushafOpen || _canvasMode != TalaqqiCanvasMode.whiteboard) {
@@ -1037,10 +1039,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   _canvasMode = TalaqqiCanvasMode.whiteboard;
                 });
               }
-            } else if (data['is_mushaf_open'] == true) {
+            } else if (data['is_mushaf_open'] == true && data['canvas_mode'] != 'pdf') {
               _applyMushafSync(data);
-            } else if (data['is_mushaf_open'] == false) {
-              if (_isMushafOpen && _canvasMode != TalaqqiCanvasMode.pdf) {
+            } else if (data['is_mushaf_open'] == false || data['canvas_mode'] == 'mushaf') {
+              // Tutup semua mode (mushaf, whiteboard, pdf) saat Guru menutup media
+              if (_isMushafOpen) {
                 setState(() {
                   _isMushafOpen = false;
                   _canvasMode = TalaqqiCanvasMode.mushaf;
@@ -1244,9 +1247,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _closeMushafOrWhiteboard() {
     _onUserInteracted();
+    final wasPdfMode = _canvasMode == TalaqqiCanvasMode.pdf;
     setState(() {
       _isMushafOpen = false;
       _canvasMode = TalaqqiCanvasMode.mushaf;
+      // KRITIS: Null-kan _activePdf agar heartbeat Guru tidak terus mengirim
+      // activePdfUrl yang akan memicu _applyPdfSync di sisi Murid dan membuka
+      // kembali PDF yang sudah ditutup.
+      if (wasPdfMode) {
+        _activePdf = null;
+        _pdfSyncState = const PdfSyncState();
+      }
     });
     if (widget.isGuru) {
       SupabaseService.setTalaqqiSessionState(
@@ -1258,6 +1269,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         isMushafOpen: false,
         isWhiteboard: false,
         canvasMode: 'mushaf',
+        // Tidak kirim activePdfUrl agar tidak memicu re-open di Murid
         activeStudentCount: _effectiveClassType == 'halaqoh'
             ? _halaqohRoster.length
             : (_isRemoteSantriOnline ? 1 : 0),
@@ -1278,6 +1290,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         orgId: _effectiveOrgId,
         isWhiteboard: false,
       );
+      // Broadcast event pdf_close eksplisit agar Murid langsung menutup PDF
+      // melalui LiveKit data channel tanpa harus menunggu heartbeat Supabase.
+      if (wasPdfMode) {
+        _broadcastLivekitData({'_event': 'pdf_close'});
+      }
       _broadcastLivekitData({
         '_event': 'mushaf_sync',
         'current_surah_number': _currentSurahNumber,
@@ -1763,6 +1780,16 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
         case 'pdf_sync':
           _applyPdfSync(data);
+          break;
+
+        case 'pdf_close':
+          // Guru menutup PDF — langsung tutup di sisi Murid via LiveKit real-time
+          if (!widget.isGuru && _isMushafOpen) {
+            setState(() {
+              _isMushafOpen = false;
+              _canvasMode = TalaqqiCanvasMode.mushaf;
+            });
+          }
           break;
 
         case 'student_interaction':
