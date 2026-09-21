@@ -37,23 +37,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _activeStudentCount = 0;
   String _activeStudentName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
-  Timer? _pollTimer;
+
 
   @override
   void initState() {
     super.initState();
     _loadSessionAndOrgData();
-    // Background auto-poll fallback setiap 3 detik untuk menjamin tombol selalu sinkron dengan database
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted && _orgId.isNotEmpty) {
-        _checkTeacherLiveStatus();
-      }
-    });
   }
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
     _sessionSub?.cancel();
     super.dispose();
   }
@@ -100,14 +93,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _activeStudentCount = studentCount;
         _activeStudentName = studentName;
       });
-    }
-  }
-
-  Future<void> _checkTeacherLiveStatus() async {
-    if (_orgId.isEmpty) return;
-    final activeSession = await SupabaseService.fetchActiveSession(_orgId);
-    if (activeSession != null && mounted) {
-      _applySessionData(activeSession);
     }
   }
 

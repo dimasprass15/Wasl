@@ -162,6 +162,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   // Virtual Laser Pointer Real-Time State
   LaserPointerData? _activeLaserData;
+  final ValueNotifier<int> _canvasUpdateNotifier = ValueNotifier<int>(0);
   Timer? _laserFadeTimer;
   int _lastLaserBroadcastTime = 0;
 
@@ -185,7 +186,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   Timer? _teacherWatchdogTimer;
   int _lastTeacherHeartbeatReceivedTime = 0;
   StreamSubscription<Map<String, dynamic>>? _realtimeSubscription;
-  String _effectiveOrgId = '0c130f47-de59-4a68-bb35-fa85758b1ceb';
+  String _effectiveOrgId = '';
   late String _effectiveClassType;
 
   @override
@@ -194,7 +195,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _effectiveClassType = widget.classType;
     _effectiveOrgId = (widget.orgId != null && widget.orgId!.trim().isNotEmpty)
         ? widget.orgId!.trim()
-        : '0c130f47-de59-4a68-bb35-fa85758b1ceb';
+        : '';
     _mushafScrollController.addListener(_onMushafScroll);
     _remoteGuruName = widget.guruName;
     _remoteSantriName = widget.santriName;
@@ -275,39 +276,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _teacherWatchdogTimer?.cancel();
     if (widget.isGuru) {
       if (_isEndingSessionForAll) {
-        SupabaseService.setTalaqqiSessionState(
-          orgId: _effectiveOrgId,
-          teacherName: widget.guruName,
-          roomName: 'halaqoh_$_effectiveOrgId',
-          isLive: false,
-          classType: _effectiveClassType,
-          halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
-          teacherMicOn: false,
-          teacherCameraOn: false,
-          activeStudentCount: 0,
-          activeStudentName: '',
-          spotlightedStudentId: '',
-          spotlightedStudentName: '',
-        );
         _broadcastLivekitData({
           '_event': 'session_ended',
           'is_live': false,
         });
       }
     } else {
-      if (widget.classType == 'private') {
-        SupabaseService.updateSessionOccupied(
-          orgId: _effectiveOrgId,
-          isOccupied: false,
-          studentName: '',
-        );
-      }
-      SupabaseService.sendStudentInteraction(
-        orgId: _effectiveOrgId,
-        santriName: widget.santriName,
-        handRaised: false,
-        isJoin: false,
-      );
       _broadcastLivekitData({
         '_event': 'student_interaction',
         'action': 'leave',
@@ -576,7 +550,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         : (session['orgId'] ?? '');
 
     if (effectiveOrgId.isEmpty || effectiveOrgId == 'default_org') {
-      effectiveOrgId = '0c130f47-de59-4a68-bb35-fa85758b1ceb';
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Error: ID Lembaga tidak valid. Harap login kembali.')),
+        );
+        Navigator.of(context).pop();
+      }
+      return;
     }
     _effectiveOrgId = effectiveOrgId;
 
@@ -1277,9 +1257,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   void _onLaserMoved(LaserPointerData laser) {
     _onUserInteracted();
     _laserFadeTimer?.cancel();
-    setState(() {
-      _activeLaserData = laser;
-    });
+    _activeLaserData = laser;
+    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       final now = DateTime.now().millisecondsSinceEpoch;
       if (now - _lastLaserBroadcastTime > 30) {
@@ -1335,9 +1314,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   }
 
   void _onStrokeUpdate(DrawingStroke stroke) {
-    setState(() {
-      _currentDrawingStroke = stroke;
-    });
+    _currentDrawingStroke = stroke;
+    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       final now = DateTime.now().millisecondsSinceEpoch;
       if (now - _lastStrokeBroadcastTime > 40) {
@@ -1848,7 +1826,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           : (session['orgId'] ?? '');
 
       if (effectiveOrgId.isEmpty || effectiveOrgId == 'default_org') {
-        effectiveOrgId = '0c130f47-de59-4a68-bb35-fa85758b1ceb';
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Error: ID Lembaga tidak valid.')),
+          );
+          Navigator.of(context).pop();
+        }
+        return;
       }
 
       final serverNode = await ServerRoutingService.resolveActiveServer(effectiveOrgId);
@@ -3242,22 +3226,41 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
                       _isEndingSessionForAll = true;
-                      SupabaseService.setTalaqqiSessionState(
+                      
+                      // Show loading dialog
+                      showDialog(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (ctx) => const Center(child: CircularProgressIndicator(color: AppColors.brandMint)),
+                      );
+
+                      await SupabaseService.setTalaqqiSessionState(
                         orgId: _effectiveOrgId,
                         teacherName: widget.guruName,
                         roomName: 'halaqoh_$_effectiveOrgId',
                         isLive: false,
                         classType: widget.classType,
                         halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+                        teacherMicOn: false,
+                        teacherCameraOn: false,
+                        activeStudentCount: 0,
+                        activeStudentName: '',
+                        spotlightedStudentId: '',
+                        spotlightedStudentName: '',
                       );
+                      
                       _broadcastLivekitData({
                         '_event': 'session_ended',
                         'is_live': false,
                       });
-                      Navigator.pop(dialogCtx);
-                      Navigator.pop(context);
+                      
+                      if (mounted) {
+                        Navigator.pop(context); // pop loading
+                        Navigator.pop(dialogCtx); // pop dialog
+                        Navigator.pop(context); // pop screen
+                      }
                     },
                     icon: const Icon(Icons.stop_circle_rounded, size: 18, color: Colors.white),
                     label: Text(
@@ -3309,9 +3312,38 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () {
-                          Navigator.pop(dialogCtx);
-                          Navigator.pop(context);
+                        onPressed: () async {
+                          // Show loading dialog
+                          showDialog(
+                            context: context,
+                            barrierDismissible: false,
+                            builder: (ctx) => const Center(child: CircularProgressIndicator(color: AppColors.brandMint)),
+                          );
+
+                          if (widget.classType == 'private') {
+                            await SupabaseService.updateSessionOccupied(
+                              orgId: _effectiveOrgId,
+                              isOccupied: false,
+                              studentName: '',
+                            );
+                          }
+                          await SupabaseService.sendStudentInteraction(
+                            orgId: _effectiveOrgId,
+                            santriName: widget.santriName,
+                            handRaised: false,
+                            isJoin: false,
+                          );
+                          _broadcastLivekitData({
+                            '_event': 'student_interaction',
+                            'action': 'leave',
+                            'santri_name': widget.santriName,
+                          });
+
+                          if (mounted) {
+                            Navigator.pop(context); // pop loading
+                            Navigator.pop(dialogCtx); // pop dialog
+                            Navigator.pop(context); // pop screen
+                          }
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFE11D48),
@@ -4902,9 +4934,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             ),
 
             // Kanvas Anotasi Papan Tulis Ter-normalisasi
-            InteractiveDrawingCanvas(
-              strokes: _drawingStrokes.where((s) => s.ayahNumber == null).toList(),
-              currentStroke: _currentDrawingStroke?.ayahNumber == null ? _currentDrawingStroke : null,
+            ValueListenableBuilder<int>(
+              valueListenable: _canvasUpdateNotifier,
+              builder: (context, _, __) {
+                return InteractiveDrawingCanvas(
+                  strokes: _drawingStrokes.where((s) => s.ayahNumber == null).toList(),
+                  currentStroke: _currentDrawingStroke?.ayahNumber == null ? _currentDrawingStroke : null,
               laserData: (_activeLaserData != null && _activeLaserData!.isActive && _activeLaserData!.ayahNumber == null)
                   ? _activeLaserData
                   : null,
@@ -4916,8 +4951,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               onStrokeUpdate: _onStrokeUpdate,
               onStrokeEnd: _onStrokeEnd,
               onStrokeErased: _onStrokeErased,
-              onLaserPointerMoved: _onLaserMoved,
-              onLaserPointerEnded: _onLaserEnded,
+                  onLaserPointerMoved: _onLaserMoved,
+                  onLaserPointerEnded: _onLaserEnded,
+                );
+              },
             ),
           ],
         ),
@@ -5244,9 +5281,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                             ),
                           ),
                           Positioned.fill(
-                            child: InteractiveDrawingCanvas(
-                              strokes: ayatStrokes,
-                              currentStroke: currentStrokeIsForThisAyah ? _currentDrawingStroke : null,
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: _canvasUpdateNotifier,
+                              builder: (context, _, __) {
+                                return InteractiveDrawingCanvas(
+                                  strokes: ayatStrokes,
+                                  currentStroke: currentStrokeIsForThisAyah ? _currentDrawingStroke : null,
                               laserData: (_activeLaserData != null &&
                                       _activeLaserData!.isActive &&
                                       (_activeLaserData!.surahNumber == null ||
@@ -5283,7 +5323,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                               },
                               onStrokeErased: _onStrokeErased,
                               onLaserPointerMoved: _onLaserMoved,
-                              onLaserPointerEnded: _onLaserEnded,
+                                  onLaserPointerEnded: _onLaserEnded,
+                                );
+                              },
                             ),
                           ),
                         ],
