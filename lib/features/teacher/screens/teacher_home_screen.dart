@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../../core/services/supabase_service.dart';
 import '../../../core/services/app_update_service.dart';
+import '../../../core/services/pdf_storage_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
+import '../../talaqqi/models/pdf_session_model.dart';
 import '../../talaqqi/screens/private_talaqqi_screen.dart';
 import '../widgets/share_class_modal.dart';
 
@@ -38,6 +41,77 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
   Timer? _pollTimer;
   DateTime? _lastSessionEndedTime;
+
+  // Persiapan Dokumen PDF Sesi (Maksimal 2 File)
+  final List<SessionPdfItem> _uploadedPdfs = [];
+  bool _isUploadingPdf = false;
+
+  Future<void> _pickAndUploadPdf() async {
+    if (_uploadedPdfs.length >= 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Batas maksimum adalah 2 file PDF per sesi kelas.')),
+      );
+      return;
+    }
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+        withData: true,
+      );
+
+      if (result == null || result.files.isEmpty) return;
+
+      final file = result.files.first;
+      if (file.bytes == null) return;
+
+      // Cek batas ukuran maksimal 25 MB
+      if (file.size > 25 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Ukuran file melebihi batas 25 MB.')),
+          );
+        }
+        return;
+      }
+
+      setState(() => _isUploadingPdf = true);
+
+      final effectiveRoomId = _orgId.isNotEmpty ? _orgId : 'temp_${DateTime.now().millisecondsSinceEpoch}';
+      final uploaded = await PdfStorageService.uploadSessionPdf(
+        roomId: effectiveRoomId,
+        fileName: file.name,
+        fileBytes: file.bytes!,
+      );
+
+      if (mounted) {
+        setState(() {
+          _isUploadingPdf = false;
+          if (uploaded != null) {
+            _uploadedPdfs.add(uploaded);
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isUploadingPdf = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memilih file: $e')),
+        );
+      }
+    }
+  }
+
+  void _removePdf(int index) {
+    if (index >= 0 && index < _uploadedPdfs.length) {
+      final item = _uploadedPdfs[index];
+      PdfStorageService.deletePdfByPath(item.storagePath);
+      setState(() {
+        _uploadedPdfs.removeAt(index);
+      });
+    }
+  }
 
   @override
   void initState() {
@@ -501,6 +575,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           orgId: _orgId,
           isGuru: true,
           classType: targetClassType,
+          initialPdfs: List.from(_uploadedPdfs),
         ),
       ),
     ).then((endedSession) {
@@ -509,6 +584,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           _lastSessionEndedTime = DateTime.now();
           setState(() {
             _isSessionLive = false;
+            _uploadedPdfs.clear(); // Bersihkan list lokal ustadz setelah sesi berakhir
           });
         }
         _checkActiveSession();
@@ -992,6 +1068,12 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 16),
+
+                    // ================================================================
+                    // PERSIAPAN MATERI / KITAB PDF (MAKSIMAL 2 PDF)
+                    // ================================================================
+                    _buildPdfPreparationSection(isDark),
                     const SizedBox(height: 18),
 
                     // Main Action Buttons Row: Mulai/Masuk Sesi + Bagikan Link
@@ -1082,5 +1164,162 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       ),
     ),
   );
+  }
+
+  Widget _buildPdfPreparationSection(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.menu_book_rounded, color: Color(0xFF38BDF8), size: 18),
+              const SizedBox(width: 8),
+              Text(
+                'Materi Kitab / PDF (Maks 2)',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _uploadedPdfs.length == 2
+                      ? const Color(0xFF0F766E).withValues(alpha: 0.6)
+                      : Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${_uploadedPdfs.length}/2 File',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _uploadedPdfs.length == 2 ? const Color(0xFF2DD4BF) : Colors.white70,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Unggah kitab atau modul tajwid. PDF otomatis dihapus dari server saat kelas ditutup.',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 10.5,
+              color: Colors.white60,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Daftar PDF yang sudah diunggah
+          if (_uploadedPdfs.isNotEmpty) ...[
+            ..._uploadedPdfs.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final pdf = entry.value;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B).withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.picture_as_pdf_rounded, color: Colors.redAccent, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pdf.fileName,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            pdf.formattedSize,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 10,
+                              color: Colors.white60,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                      tooltip: 'Hapus PDF',
+                      onPressed: () => _removePdf(idx),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+
+          // Tombol Upload Jika Kurang dari 2 File
+          if (_uploadedPdfs.length < 2) ...[
+            InkWell(
+              onTap: _isUploadingPdf ? null : _pickAndUploadPdf,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.05),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    style: BorderStyle.solid,
+                  ),
+                ),
+                child: Center(
+                  child: _isUploadingPdf
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF38BDF8)),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.upload_file_rounded, color: Color(0xFF38BDF8), size: 17),
+                            const SizedBox(width: 6),
+                            Text(
+                              _uploadedPdfs.isEmpty ? 'Pilih & Unggah PDF Kitab' : 'Tambah PDF Ke-2',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF38BDF8),
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

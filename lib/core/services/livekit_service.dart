@@ -62,14 +62,14 @@ class LivekitService {
     required String token,
   }) async {
     final room = Room(
-      roomOptions: RoomOptions(
+      roomOptions: const RoomOptions(
         adaptiveStream: !kIsWeb, // Nonaktifkan di Web untuk mencegah LiveKit SFU mem-pause track saat fluktuasi bandwidth
         dynacast: !kIsWeb,       // Nonaktifkan di Web agar bitrate video stabil lintas jaringan
-        defaultCameraCaptureOptions: const CameraCaptureOptions(
+        defaultCameraCaptureOptions: CameraCaptureOptions(
           maxFrameRate: 30,
           cameraPosition: CameraPosition.front,
         ),
-        defaultAudioCaptureOptions: const AudioCaptureOptions(
+        defaultAudioCaptureOptions: AudioCaptureOptions(
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,

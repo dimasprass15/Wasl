@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../../../core/services/livekit_service.dart';
+import '../../../core/services/pdf_storage_service.dart';
 import '../../../core/services/quran_data_service.dart';
 import '../../../core/services/server_routing_service.dart';
 import '../../../core/services/supabase_service.dart';
@@ -14,8 +15,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../models/annotation_model.dart';
 import '../models/halaqoh_model.dart';
+import '../models/pdf_session_model.dart';
 import '../widgets/annotation_toolbar.dart';
 import '../widgets/interactive_drawing_canvas.dart';
+import '../widgets/interactive_pdf_viewer.dart';
 import '../widgets/mushaf_bottom_sheet.dart';
 import '../../teacher/widgets/share_class_modal.dart';
 
@@ -27,6 +30,7 @@ class PrivateTalaqqiScreen extends StatefulWidget {
   final bool isGuru;
   final String classType;
   final String? halaqohTitle;
+  final List<SessionPdfItem>? initialPdfs;
 
   const PrivateTalaqqiScreen({
     super.key,
@@ -37,6 +41,7 @@ class PrivateTalaqqiScreen extends StatefulWidget {
     this.isGuru = true,
     this.classType = 'private',
     this.halaqohTitle,
+    this.initialPdfs,
   });
 
   @override
@@ -144,13 +149,18 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   bool _isLivekitConnected = false;
   bool _isCameraLoading = false;
 
-  // Mushaf Talaqqi & Papan Tulis Mode
+  // Mushaf Talaqqi, Papan Tulis & Modul PDF Mode
   bool _isMushafOpen = false;
   TalaqqiCanvasMode _canvasMode = TalaqqiCanvasMode.mushaf;
   int _currentSurahNumber = 1;
   String _currentSurahName = 'Al-Fatihah';
   List<QuranAyatItem> _currentVerses = [];
   bool _isLoadingVerses = false;
+
+  // Dokumen Kitab / Modul PDF Interaktif
+  List<SessionPdfItem> _sessionPdfs = [];
+  SessionPdfItem? _activePdf;
+  PdfSyncState _pdfSyncState = const PdfSyncState();
 
   // Alat Anotasi Interaktif Ter-normalisasi (Pena, Stabilo, Laser Pointer, Penghapus)
   List<DrawingStroke> _drawingStrokes = [];
@@ -199,6 +209,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _mushafScrollController.addListener(_onMushafScroll);
     _remoteGuruName = widget.guruName;
     _remoteSantriName = widget.santriName;
+
+    if (widget.initialPdfs != null && widget.initialPdfs!.isNotEmpty) {
+      _sessionPdfs = List.from(widget.initialPdfs!);
+      _activePdf = _sessionPdfs.first;
+      _pdfSyncState = PdfSyncState(
+        activePdfId: _activePdf!.id,
+        activePdfUrl: _activePdf!.publicUrl,
+        activePdfName: _activePdf!.fileName,
+      );
+    }
+
     _startTimer();
     _loadSurahVerses(1);
     _initTalaqqiSessionBinding();
@@ -937,7 +958,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               });
             }
 
-            if (data['is_whiteboard'] == true || data['canvas_mode'] == 'whiteboard') {
+            if (data['canvas_mode'] == 'pdf') {
+              _applyPdfSync(data);
+            } else if (data['is_whiteboard'] == true || data['canvas_mode'] == 'whiteboard') {
               if (!_isMushafOpen || _canvasMode != TalaqqiCanvasMode.whiteboard) {
                 setState(() {
                   _isMushafOpen = true;
@@ -947,7 +970,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             } else if (data['is_mushaf_open'] == true || data['canvas_mode'] == 'mushaf') {
               _applyMushafSync(data);
             } else if (data['is_mushaf_open'] == false &&
-                       data['is_whiteboard'] == false) {
+                       data['is_whiteboard'] == false &&
+                       data['canvas_mode'] != 'pdf') {
               if (_isMushafOpen) {
                 setState(() {
                   _isMushafOpen = false;
@@ -1208,6 +1232,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     if (widget.isGuru) {
       final isMushaf = mode == TalaqqiCanvasMode.mushaf;
       final isWb = mode == TalaqqiCanvasMode.whiteboard;
+      final isPdf = mode == TalaqqiCanvasMode.pdf;
+
       SupabaseService.setTalaqqiSessionState(
         orgId: _effectiveOrgId,
         teacherName: widget.guruName,
@@ -1217,7 +1243,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
         surahNumber: _currentSurahNumber,
         surahName: _currentSurahName,
-        isMushafOpen: isMushaf,
+        isMushafOpen: isMushaf || isPdf,
         isWhiteboard: isWb,
         canvasMode: mode.name,
         fontMultiplier: _mushafFontSizeMultiplier,
@@ -1252,7 +1278,145 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         '_event': 'whiteboard_sync',
         'is_whiteboard': isWb,
       });
+
+      if (isPdf && _activePdf != null) {
+        _broadcastPdfSync();
+      }
     }
+  }
+
+  // --- Handlers Sinkronisasi Kitab / Dokumen PDF Interaktif ---
+  void _applyPdfSync(Map<String, dynamic> data) {
+    if (!mounted || widget.isGuru) return;
+    final url = data['url'] as String? ?? '';
+    final name = data['name'] as String? ?? 'Dokumen.pdf';
+    final id = data['id'] as String? ?? '';
+    final page = (data['page'] as num?)?.toInt() ?? 1;
+    final total = (data['total'] as num?)?.toInt() ?? 1;
+    final zoom = (data['zoom'] as num?)?.toDouble() ?? 1.0;
+    final sx = (data['sx'] as num?)?.toDouble() ?? 0.0;
+    final sy = (data['sy'] as num?)?.toDouble() ?? 0.0;
+
+    setState(() {
+      _isMushafOpen = true;
+      _canvasMode = TalaqqiCanvasMode.pdf;
+      if (_activePdf == null || _activePdf!.publicUrl != url || _activePdf!.id != id) {
+        _activePdf = SessionPdfItem(
+          id: id.isNotEmpty ? id : 'pdf_active',
+          fileName: name,
+          storagePath: '',
+          publicUrl: url,
+          fileSizeBytes: 0,
+        );
+      }
+      _pdfSyncState = PdfSyncState(
+        activePdfId: id,
+        activePdfUrl: url,
+        activePdfName: name,
+        currentPage: page,
+        totalPages: total,
+        zoomScale: zoom,
+        scrollRatioX: sx,
+        scrollRatioY: sy,
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+      );
+    });
+  }
+
+  void _onPdfSwitched(SessionPdfItem pdf) {
+    _onUserInteracted();
+    setState(() {
+      _activePdf = pdf;
+      _canvasMode = TalaqqiCanvasMode.pdf;
+      _isMushafOpen = true;
+      _pdfSyncState = PdfSyncState(
+        activePdfId: pdf.id,
+        activePdfUrl: pdf.publicUrl,
+        activePdfName: pdf.fileName,
+        currentPage: 1,
+        totalPages: 1,
+      );
+      _drawingStrokes.clear();
+      _currentDrawingStroke = null;
+    });
+
+    if (widget.isGuru) {
+      _broadcastPdfSync();
+    }
+  }
+
+  void _onPdfSyncStateChanged(PdfSyncState state) {
+    setState(() => _pdfSyncState = state);
+    if (widget.isGuru) {
+      _broadcastPdfSync();
+    }
+  }
+
+  void _broadcastPdfSync() {
+    _broadcastLivekitData({
+      '_event': 'pdf_sync',
+      ..._pdfSyncState.toJson(),
+    });
+    SupabaseService.setTalaqqiSessionState(
+      orgId: _effectiveOrgId,
+      teacherName: widget.guruName,
+      roomName: 'halaqoh_$_effectiveOrgId',
+      isLive: true,
+      classType: widget.classType,
+      halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+      isMushafOpen: true,
+      canvasMode: 'pdf',
+    );
+  }
+
+  void _togglePdfMode() {
+    _onUserInteracted();
+    if (_sessionPdfs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tidak ada file PDF yang diunggah untuk sesi kelas ini.')),
+      );
+      return;
+    }
+
+    if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf) {
+      _closeMushafOrWhiteboard();
+    } else {
+      if (_activePdf == null && _sessionPdfs.isNotEmpty) {
+        _activePdf = _sessionPdfs.first;
+      }
+      setState(() {
+        _isDrawingActive = false;
+      });
+      _setCanvasMode(TalaqqiCanvasMode.pdf);
+    }
+  }
+
+  Widget _buildPdfViewerStage(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: InteractivePdfViewer(
+        pdfList: _sessionPdfs,
+        activePdf: _activePdf,
+        isTeacher: widget.isGuru,
+        syncState: _pdfSyncState,
+        strokes: _drawingStrokes,
+        currentStroke: _currentDrawingStroke,
+        laserData: _activeLaserData,
+        currentTool: _activeAnnotationTool,
+        selectedColor: _activeAnnotationColor,
+        strokeWidth: 3.5,
+        isDrawingActive: _isDrawingActive,
+        onPdfSwitched: _onPdfSwitched,
+        onSyncStateChanged: _onPdfSyncStateChanged,
+        onStrokeStart: _onStrokeStart,
+        onStrokeUpdate: _onStrokeUpdate,
+        onStrokeEnd: _onStrokeEnd,
+        onStrokeErased: _onStrokeErased,
+        onLaserPointerMoved: _onLaserMoved,
+        onLaserPointerEnded: _onLaserEnded,
+        onClosePdf: _closeMushafOrWhiteboard,
+      ),
+    );
   }
 
   // --- Handlers Laser Pointer Real-Time (Presisi Tinggi & Auto-Fadeout) ---
@@ -1497,6 +1661,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
         case 'mushaf_sync':
           _applyMushafSync(data);
+          break;
+
+        case 'pdf_sync':
+          _applyPdfSync(data);
           break;
 
         case 'student_interaction':
@@ -3275,7 +3443,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                         ).timeout(const Duration(seconds: 4), onTimeout: () {}),
                       );
 
-                      // 3. Langsung tutup dialog & kembali ke Beranda Guru secara instan (<50ms)
+                      // 3. Auto-cleanup file PDF di Supabase Storage untuk menghemat kuota
+                      unawaited(
+                        PdfStorageService.cleanupSessionPdfs(_effectiveOrgId),
+                      );
+
+                      // 4. Langsung tutup dialog & kembali ke Beranda Guru secara instan (<50ms)
                       Navigator.pop(dialogCtx);
                       Navigator.pop(context, true);
                     },
@@ -4734,23 +4907,27 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
               const SizedBox(width: 14),
 
-              // 2. SISI KANAN: MUSHAF AL-QUR'AN ATAU PAPAN TULIS
+              // 2. SISI KANAN: MUSHAF AL-QUR'AN, PAPAN TULIS, ATAU PDF
               Expanded(
                 child: Column(
                   children: [
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 680),
-                        child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                            ? _buildWhiteboardSubHeader()
-                            : _buildMushafSubHeader(),
+                    if (_canvasMode != TalaqqiCanvasMode.pdf)
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 680),
+                          child: _canvasMode == TalaqqiCanvasMode.whiteboard
+                              ? _buildWhiteboardSubHeader()
+                              : _buildMushafSubHeader(),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
+                    if (_canvasMode != TalaqqiCanvasMode.pdf)
+                      const SizedBox(height: 8),
                     Expanded(
-                      child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                          ? _buildWhiteboardContent(context)
-                          : _buildMushafWithDrawingCanvas(context),
+                      child: _canvasMode == TalaqqiCanvasMode.pdf
+                          ? _buildPdfViewerStage(context)
+                          : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                              ? _buildWhiteboardContent(context)
+                              : _buildMushafWithDrawingCanvas(context)),
                     ),
                   ],
                 ),
@@ -4840,23 +5017,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               ),
             ),
 
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 680),
-                  child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                      ? _buildWhiteboardSubHeader()
-                      : _buildMushafSubHeader(),
+            if (_canvasMode != TalaqqiCanvasMode.pdf)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: _canvasMode == TalaqqiCanvasMode.whiteboard
+                        ? _buildWhiteboardSubHeader()
+                        : _buildMushafSubHeader(),
+                  ),
                 ),
               ),
-            ),
 
-            // Content Area: Mushaf dengan Layer Coretan atau Papan Tulis
+            // Content Area: Mushaf dengan Layer Coretan, Papan Tulis, atau PDF
             Expanded(
-              child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                  ? _buildWhiteboardContent(context)
-                  : _buildMushafWithDrawingCanvas(context),
+              child: _canvasMode == TalaqqiCanvasMode.pdf
+                  ? _buildPdfViewerStage(context)
+                  : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                      ? _buildWhiteboardContent(context)
+                      : _buildMushafWithDrawingCanvas(context)),
             ),
           ],
         ),
@@ -5509,6 +5689,24 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                     },
                   ),
                 ),
+
+                if (_sessionPdfs.isNotEmpty) ...[
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: _buildUniformControlButton(
+                      icon: Icons.picture_as_pdf_rounded,
+                      label: _sessionPdfs.length > 1 ? 'Kitab (2)' : 'Kitab PDF',
+                      isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf,
+                      activeColor: const Color(0xFF38BDF8),
+                      activeGradient: const LinearGradient(
+                        colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                      onTap: _togglePdfMode,
+                    ),
+                  ),
+                ],
 
               ] else ...[
                 Expanded(
