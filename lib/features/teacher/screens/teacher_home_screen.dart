@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:file_picker/file_picker.dart';
 import '../../../core/services/supabase_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../core/services/pdf_storage_service.dart';
+import '../../../core/utils/pdf_picker/pdf_picker.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
@@ -55,19 +55,11 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     }
 
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-        withData: true,
-      );
-
-      if (result == null || result.files.isEmpty) return;
-
-      final file = result.files.first;
-      if (file.bytes == null) return;
+      final picked = await pickPdfFile();
+      if (picked == null) return;
 
       // Cek batas ukuran maksimal 25 MB
-      if (file.size > 25 * 1024 * 1024) {
+      if (picked.size > 25 * 1024 * 1024) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Ukuran file melebihi batas 25 MB.')),
@@ -81,8 +73,8 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       final effectiveRoomId = _orgId.isNotEmpty ? _orgId : 'temp_${DateTime.now().millisecondsSinceEpoch}';
       final uploaded = await PdfStorageService.uploadSessionPdf(
         roomId: effectiveRoomId,
-        fileName: file.name,
-        fileBytes: file.bytes!,
+        fileName: picked.name,
+        fileBytes: picked.bytes,
       );
 
       if (mounted) {
