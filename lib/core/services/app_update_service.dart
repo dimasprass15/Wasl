@@ -83,7 +83,7 @@ class AppUpdateService {
       if (kIsWeb) {
         try {
           final res = await http.get(
-            Uri.parse('version.json?t=${DateTime.now().millisecondsSinceEpoch}'),
+            Uri.base.resolve('version.json?t=${DateTime.now().millisecondsSinceEpoch}'),
           );
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body) as Map<String, dynamic>;
