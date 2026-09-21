@@ -88,9 +88,20 @@ class AppUpdateService {
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body) as Map<String, dynamic>;
             currentVersion = data['version'] ?? '1.0.0';
-            buildNumber = data['build_number'] ?? '1';
+            buildNumber = data['build_number'] ?? '5';
           }
         } catch (_) {}
+      } else {
+        // Native APK (Android / iOS): Baca dari bundled assets/version.json
+        try {
+          final jsonStr = await rootBundle.loadString('assets/version.json');
+          final data = jsonDecode(jsonStr) as Map<String, dynamic>;
+          currentVersion = data['version'] ?? '1.0.0';
+          buildNumber = data['build_number'] ?? '5';
+        } catch (_) {
+          currentVersion = '1.0.0';
+          buildNumber = '5';
+        }
       }
 
       final versionIdentifier = '$currentVersion+$buildNumber';
@@ -246,7 +257,7 @@ class _AppUpdateDialog extends StatelessWidget {
                     ),
                     child: const Center(
                       child: Icon(
-                        Icons.auto_awesome_rounded,
+                        Icons.auto_awesome,
                         color: Colors.white,
                         size: 34,
                       ),
@@ -269,7 +280,7 @@ class _AppUpdateDialog extends StatelessWidget {
 
                   // Subtitle
                   Text(
-                    'PWA Wasl telah diperbarui otomatis ke versi terbaru dengan peningkatan stabilitas kelas.',
+                    'Wasl telah diperbarui otomatis ke versi terbaru dengan peningkatan stabilitas kelas.',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 12.5,
@@ -293,7 +304,7 @@ class _AppUpdateDialog extends StatelessWidget {
                     child: Column(
                       children: [
                         _buildInfoRow(
-                          icon: Icons.calendar_today_rounded,
+                          icon: Icons.calendar_month,
                           iconColor: const Color(0xFF38BDF8),
                           label: 'Hari Pembaruan',
                           value: info.dayName,
@@ -303,7 +314,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.event_available_rounded,
+                          icon: Icons.today,
                           iconColor: AppColors.brandGold,
                           label: 'Tanggal',
                           value: info.formattedDate,
@@ -313,7 +324,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.access_time_filled_rounded,
+                          icon: Icons.schedule,
                           iconColor: const Color(0xFF34D399),
                           label: 'Pukul / Jam',
                           value: info.formattedTime,
@@ -323,7 +334,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.verified_rounded,
+                          icon: Icons.verified,
                           iconColor: const Color(0xFFA78BFA),
                           label: 'Versi Rilis',
                           value: 'v${info.version} (Build ${info.buildNumber})',
@@ -338,14 +349,14 @@ class _AppUpdateDialog extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const Icon(
-                        Icons.check_circle_rounded,
+                        Icons.check_circle,
                         size: 14,
                         color: Color(0xFF10B981),
                       ),
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          'PWA Anda selalu up-to-date tanpa perlu instal ulang.',
+                          'Aplikasi Anda selalu up-to-date ke versi terbaru.',
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: 11,
                             color: const Color(0xFF10B981),
