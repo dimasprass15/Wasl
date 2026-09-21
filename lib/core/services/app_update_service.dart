@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ui';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -257,9 +258,9 @@ class _AppUpdateDialog extends StatelessWidget {
                     ),
                     child: const Center(
                       child: Icon(
-                        Icons.auto_awesome,
+                        CupertinoIcons.sparkles,
                         color: Colors.white,
-                        size: 34,
+                        size: 32,
                       ),
                     ),
                   ),
@@ -304,7 +305,7 @@ class _AppUpdateDialog extends StatelessWidget {
                     child: Column(
                       children: [
                         _buildInfoRow(
-                          icon: Icons.calendar_month,
+                          icon: CupertinoIcons.calendar,
                           iconColor: const Color(0xFF38BDF8),
                           label: 'Hari Pembaruan',
                           value: info.dayName,
@@ -314,7 +315,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.today,
+                          icon: CupertinoIcons.calendar_today,
                           iconColor: AppColors.brandGold,
                           label: 'Tanggal',
                           value: info.formattedDate,
@@ -324,7 +325,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.schedule,
+                          icon: CupertinoIcons.clock_fill,
                           iconColor: const Color(0xFF34D399),
                           label: 'Pukul / Jam',
                           value: info.formattedTime,
@@ -334,7 +335,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.verified,
+                          icon: CupertinoIcons.checkmark_seal_fill,
                           iconColor: const Color(0xFFA78BFA),
                           label: 'Versi Rilis',
                           value: 'v${info.version} (Build ${info.buildNumber})',
@@ -349,8 +350,8 @@ class _AppUpdateDialog extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const Icon(
-                        Icons.check_circle,
-                        size: 14,
+                        CupertinoIcons.checkmark_alt_circle_fill,
+                        size: 15,
                         color: Color(0xFF10B981),
                       ),
                       const SizedBox(width: 6),
