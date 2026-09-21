@@ -645,6 +645,35 @@ class SupabaseService {
     }
   }
 
+  /// Sinkronisasi Dokumen / Kitab PDF Interaktif Real-time
+  static Future<void> syncPdfState({
+    required String orgId,
+    required Map<String, dynamic> pdfState,
+  }) async {
+    final payload = {
+      '_event': 'pdf_sync',
+      ...pdfState,
+      'canvas_mode': 'pdf',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+
+    _emitRealtimeEvent(orgId, 'pdf_sync', payload);
+
+    if (_isInitialized && _client != null && orgId.isNotEmpty) {
+      try {
+        final channel = await _ensureChannel(orgId);
+        if (channel != null) {
+          await channel.sendBroadcastMessage(
+            event: 'pdf_sync',
+            payload: payload,
+          );
+        }
+      } catch (e) {
+        debugPrint('[Wasl] Supabase PDF Sync Error: $e');
+      }
+    }
+  }
+
   /// Santri mengirim interaksi ke Ustadz (Angkat Tangan / Info Santri)
   static Future<void> sendStudentInteraction({
     required String orgId,
@@ -792,6 +821,7 @@ class SupabaseService {
     void Function(Map<String, dynamic> data)? onAnnotationSync,
     void Function(Map<String, dynamic> data)? onWhiteboardSync,
     void Function(Map<String, dynamic> data)? onMushafScrollSync,
+    void Function(Map<String, dynamic> data)? onPdfSync,
   }) {
     if (orgId.isEmpty) return null;
 
@@ -818,6 +848,9 @@ class SupabaseService {
           case 'whiteboard_sync':
             onWhiteboardSync?.call(data);
             break;
+          case 'pdf_sync':
+            onPdfSync?.call(data);
+            break;
           case 'mushaf_scroll':
             onMushafScrollSync?.call(data);
             break;
@@ -829,7 +862,9 @@ class SupabaseService {
       }
 
       // Fallback for events without explicit _event tag
-      if (data.containsKey('is_live')) {
+      if (data.containsKey('canvas_mode') && data['canvas_mode'] == 'pdf') {
+        onPdfSync?.call(data);
+      } else if (data.containsKey('is_live')) {
         onSessionUpdate(data);
       } else if (data.containsKey('is_whiteboard')) {
         onWhiteboardSync?.call(data);

@@ -57,9 +57,32 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     super.dispose();
   }
 
+  bool _isSessionPayloadFresh(Map<String, dynamic> data) {
+    if (data['is_live'] != true) return false;
+    final rawUpdatedAt = data['updated_at'];
+    if (rawUpdatedAt == null) return true;
+    try {
+      final rawStr = rawUpdatedAt.toString().trim();
+      DateTime? dt;
+      if (rawStr.endsWith('Z') || rawStr.contains('+') || RegExp(r'-\d\d:\d\d').hasMatch(rawStr)) {
+        dt = DateTime.tryParse(rawStr)?.toUtc();
+      } else {
+        final p = DateTime.tryParse(rawStr);
+        if (p != null) {
+          dt = DateTime.utc(p.year, p.month, p.day, p.hour, p.minute, p.second);
+        }
+      }
+      if (dt != null) {
+        final diff = DateTime.now().toUtc().difference(dt).inSeconds;
+        return diff <= 45;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-    final isLive = data['is_live'] == true;
+    final isLive = _isSessionPayloadFresh(data);
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)

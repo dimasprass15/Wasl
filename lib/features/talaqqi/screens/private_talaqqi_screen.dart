@@ -1015,6 +1015,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           }
         },
         onMushafScrollSync: _applyMushafScrollSync,
+        onPdfSync: _applyPdfSync,
       );
 
       // 3. Santri mengirim sinyal kehadiran awal & broadcast join ke Ustadz
@@ -1243,7 +1244,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
         surahNumber: _currentSurahNumber,
         surahName: _currentSurahName,
-        isMushafOpen: isMushaf || isPdf,
+        isMushafOpen: isMushaf,
         isWhiteboard: isWb,
         canvasMode: mode.name,
         fontMultiplier: _mushafFontSizeMultiplier,
@@ -1256,30 +1257,32 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         spotlightedStudentId: _spotlightedStudentId,
         spotlightedStudentName: _spotlightedStudentName,
       );
-      SupabaseService.syncMushafState(
-        orgId: _effectiveOrgId,
-        surahNumber: _currentSurahNumber,
-        surahName: _currentSurahName,
-        isMushafOpen: isMushaf,
-        fontMultiplier: _mushafFontSizeMultiplier,
-      );
-      SupabaseService.syncWhiteboardState(
-        orgId: _effectiveOrgId,
-        isWhiteboard: isWb,
-      );
-      _broadcastLivekitData({
-        '_event': 'mushaf_sync',
-        'current_surah_number': _currentSurahNumber,
-        'current_surah_name': _currentSurahName,
-        'is_mushaf_open': isMushaf,
-        'font_multiplier': _mushafFontSizeMultiplier,
-      });
-      _broadcastLivekitData({
-        '_event': 'whiteboard_sync',
-        'is_whiteboard': isWb,
-      });
 
-      if (isPdf && _activePdf != null) {
+      if (isMushaf) {
+        SupabaseService.syncMushafState(
+          orgId: _effectiveOrgId,
+          surahNumber: _currentSurahNumber,
+          surahName: _currentSurahName,
+          isMushafOpen: true,
+          fontMultiplier: _mushafFontSizeMultiplier,
+        );
+        _broadcastLivekitData({
+          '_event': 'mushaf_sync',
+          'current_surah_number': _currentSurahNumber,
+          'current_surah_name': _currentSurahName,
+          'is_mushaf_open': true,
+          'font_multiplier': _mushafFontSizeMultiplier,
+        });
+      } else if (isWb) {
+        SupabaseService.syncWhiteboardState(
+          orgId: _effectiveOrgId,
+          isWhiteboard: true,
+        );
+        _broadcastLivekitData({
+          '_event': 'whiteboard_sync',
+          'is_whiteboard': true,
+        });
+      } else if (isPdf && _activePdf != null) {
         _broadcastPdfSync();
       }
     }
@@ -1288,14 +1291,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // --- Handlers Sinkronisasi Kitab / Dokumen PDF Interaktif ---
   void _applyPdfSync(Map<String, dynamic> data) {
     if (!mounted || widget.isGuru) return;
-    final url = data['url'] as String? ?? '';
-    final name = data['name'] as String? ?? 'Dokumen.pdf';
-    final id = data['id'] as String? ?? '';
-    final page = (data['page'] as num?)?.toInt() ?? 1;
-    final total = (data['total'] as num?)?.toInt() ?? 1;
-    final zoom = (data['zoom'] as num?)?.toDouble() ?? 1.0;
-    final sx = (data['sx'] as num?)?.toDouble() ?? 0.0;
-    final sy = (data['sy'] as num?)?.toDouble() ?? 0.0;
+    final url = data['url'] as String? ?? data['active_pdf_url'] as String? ?? '';
+    final name = data['name'] as String? ?? data['active_pdf_name'] as String? ?? 'Dokumen.pdf';
+    final id = data['id'] as String? ?? data['active_pdf_id'] as String? ?? '';
+    final page = (data['page'] as num?)?.toInt() ?? (data['current_page'] as num?)?.toInt() ?? 1;
+    final total = (data['total'] as num?)?.toInt() ?? (data['total_pages'] as num?)?.toInt() ?? 1;
+    final zoom = (data['zoom'] as num?)?.toDouble() ?? (data['zoom_scale'] as num?)?.toDouble() ?? 1.0;
+    final sx = (data['sx'] as num?)?.toDouble() ?? (data['scroll_ratio_x'] as num?)?.toDouble() ?? 0.0;
+    final sy = (data['sy'] as num?)?.toDouble() ?? (data['scroll_ratio_y'] as num?)?.toDouble() ?? 0.0;
 
     setState(() {
       _isMushafOpen = true;
@@ -1353,10 +1356,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   }
 
   void _broadcastPdfSync() {
-    _broadcastLivekitData({
+    final payload = {
       '_event': 'pdf_sync',
       ..._pdfSyncState.toJson(),
-    });
+    };
+    _broadcastLivekitData(payload);
+    SupabaseService.syncPdfState(
+      orgId: _effectiveOrgId,
+      pdfState: _pdfSyncState.toJson(),
+    );
     SupabaseService.setTalaqqiSessionState(
       orgId: _effectiveOrgId,
       teacherName: widget.guruName,
@@ -1364,7 +1372,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       isLive: true,
       classType: widget.classType,
       halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
-      isMushafOpen: true,
+      isMushafOpen: false,
+      isWhiteboard: false,
       canvasMode: 'pdf',
     );
   }
