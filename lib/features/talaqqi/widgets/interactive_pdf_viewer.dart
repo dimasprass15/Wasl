@@ -395,7 +395,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           if (widget.isTeacher)
             Positioned(
               bottom: widget.bottomOffset ??
-                  (MediaQuery.of(context).orientation == Orientation.landscape ? 68.0 : 100.0),
+                  (MediaQuery.of(context).orientation == Orientation.landscape ? 68.0 : 80.0),
               left: 0,
               right: 0,
               child: Center(
