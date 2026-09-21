@@ -624,27 +624,29 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               });
 
               // Respon balik ke Santri agar Santri juga langsung mendeteksi Ustadz Live!
-              SupabaseService.setTalaqqiSessionState(
-                orgId: _effectiveOrgId,
-                teacherName: widget.guruName,
-                roomName: 'halaqoh_$_effectiveOrgId',
-                isLive: true,
-                classType: widget.classType,
-                halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
-                surahNumber: _currentSurahNumber,
-                surahName: _currentSurahName,
-                isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
-                isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
-                fontMultiplier: _mushafFontSizeMultiplier,
-                activeStudentCount: _effectiveClassType == 'halaqoh'
-                    ? _halaqohRoster.length
-                    : (_isRemoteSantriOnline ? 1 : 0),
-                activeStudentName: _effectiveClassType == 'halaqoh'
-                    ? (_spotlightedStudentName ?? '')
-                    : (_isRemoteSantriOnline ? _remoteSantriName : ''),
-                spotlightedStudentId: _spotlightedStudentId,
-                spotlightedStudentName: _spotlightedStudentName,
-              );
+              if (!_isEndingSessionForAll) {
+                SupabaseService.setTalaqqiSessionState(
+                  orgId: _effectiveOrgId,
+                  teacherName: widget.guruName,
+                  roomName: 'halaqoh_$_effectiveOrgId',
+                  isLive: true,
+                  classType: widget.classType,
+                  halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+                  surahNumber: _currentSurahNumber,
+                  surahName: _currentSurahName,
+                  isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+                  isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+                  fontMultiplier: _mushafFontSizeMultiplier,
+                  activeStudentCount: _effectiveClassType == 'halaqoh'
+                      ? _halaqohRoster.length
+                      : (_isRemoteSantriOnline ? 1 : 0),
+                  activeStudentName: _effectiveClassType == 'halaqoh'
+                      ? (_spotlightedStudentName ?? '')
+                      : (_isRemoteSantriOnline ? _remoteSantriName : ''),
+                  spotlightedStudentId: _spotlightedStudentId,
+                  spotlightedStudentName: _spotlightedStudentName,
+                );
+              }
 
               // Selalu kirimkan seluruh state mushaf & goresan papan tulis agar tersinkronisasi instan
               SupabaseService.syncMushafState(
@@ -779,7 +781,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       // 3. Heartbeat berkala Guru agar Santri yang baru masuk langsung tahu Guru Live
       _heartbeatTimer?.cancel();
       _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
-        if (!mounted) {
+        if (!mounted || _isEndingSessionForAll) {
           timer.cancel();
           return;
         }
@@ -1014,7 +1016,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
       _heartbeatTimer?.cancel();
       _heartbeatTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
-        if (!mounted) {
+        if (!mounted || _isEndingSessionForAll) {
           timer.cancel();
           return;
         }
@@ -2338,7 +2340,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       });
 
       // Sync status kamera ke Supabase
-      if (widget.isGuru) {
+      if (widget.isGuru && !_isEndingSessionForAll) {
         SupabaseService.setTalaqqiSessionState(
           orgId: _effectiveOrgId,
           teacherName: widget.guruName,
@@ -2354,7 +2356,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
           fontMultiplier: _mushafFontSizeMultiplier,
         );
-      } else {
+      } else if (!widget.isGuru) {
         SupabaseService.sendStudentInteraction(
           orgId: _effectiveOrgId,
           santriName: widget.santriName,
@@ -2400,7 +2402,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       }
       setState(() => _isMicOn = nextState);
 
-      if (widget.isGuru) {
+      if (widget.isGuru && !_isEndingSessionForAll) {
         SupabaseService.setTalaqqiSessionState(
           orgId: _effectiveOrgId,
           teacherName: widget.guruName,
@@ -3209,41 +3211,38 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: () async {
+                    onPressed: () {
                       _isEndingSessionForAll = true;
-                      
-                      // Show loading dialog
-                      showDialog(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (ctx) => const Center(child: CircularProgressIndicator(color: AppColors.brandMint)),
-                      );
+                      _heartbeatTimer?.cancel();
+                      _heartbeatTimer = null;
 
-                      await SupabaseService.setTalaqqiSessionState(
-                        orgId: _effectiveOrgId,
-                        teacherName: widget.guruName,
-                        roomName: 'halaqoh_$_effectiveOrgId',
-                        isLive: false,
-                        classType: widget.classType,
-                        halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
-                        teacherMicOn: false,
-                        teacherCameraOn: false,
-                        activeStudentCount: 0,
-                        activeStudentName: '',
-                        spotlightedStudentId: '',
-                        spotlightedStudentName: '',
-                      );
-                      
+                      // 1. Broadcast session_ended ke seluruh santri di LiveKit room secara instan
                       _broadcastLivekitData({
                         '_event': 'session_ended',
                         'is_live': false,
                       });
-                      
-                      if (mounted) {
-                        Navigator.pop(context); // pop loading
-                        Navigator.pop(dialogCtx); // pop dialog
-                        Navigator.pop(context); // pop screen
-                      }
+
+                      // 2. Kirim update sesi ke Supabase tanpa memblokir navigasi UI
+                      unawaited(
+                        SupabaseService.setTalaqqiSessionState(
+                          orgId: _effectiveOrgId,
+                          teacherName: widget.guruName,
+                          roomName: 'halaqoh_$_effectiveOrgId',
+                          isLive: false,
+                          classType: widget.classType,
+                          halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+                          teacherMicOn: false,
+                          teacherCameraOn: false,
+                          activeStudentCount: 0,
+                          activeStudentName: '',
+                          spotlightedStudentId: '',
+                          spotlightedStudentName: '',
+                        ).timeout(const Duration(seconds: 4), onTimeout: () {}),
+                      );
+
+                      // 3. Langsung tutup dialog & kembali ke Beranda Guru secara instan (<50ms)
+                      Navigator.pop(dialogCtx);
+                      Navigator.pop(context, true);
                     },
                     icon: const Icon(Icons.stop_circle_rounded, size: 18, color: Colors.white),
                     label: Text(
@@ -3295,38 +3294,37 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () async {
-                          // Show loading dialog
-                          showDialog(
-                            context: context,
-                            barrierDismissible: false,
-                            builder: (ctx) => const Center(child: CircularProgressIndicator(color: AppColors.brandMint)),
-                          );
+                        onPressed: () {
+                          _heartbeatTimer?.cancel();
+                          _heartbeatTimer = null;
 
-                          if (widget.classType == 'private') {
-                            await SupabaseService.updateSessionOccupied(
-                              orgId: _effectiveOrgId,
-                              isOccupied: false,
-                              studentName: '',
-                            );
-                          }
-                          await SupabaseService.sendStudentInteraction(
-                            orgId: _effectiveOrgId,
-                            santriName: widget.santriName,
-                            handRaised: false,
-                            isJoin: false,
-                          );
+                          // Broadcast leave via LiveKit data channel secara instan
                           _broadcastLivekitData({
                             '_event': 'student_interaction',
                             'action': 'leave',
                             'santri_name': widget.santriName,
                           });
 
-                          if (mounted) {
-                            Navigator.pop(context); // pop loading
-                            Navigator.pop(dialogCtx); // pop dialog
-                            Navigator.pop(context); // pop screen
+                          if (widget.classType == 'private') {
+                            unawaited(
+                              SupabaseService.updateSessionOccupied(
+                                orgId: _effectiveOrgId,
+                                isOccupied: false,
+                                studentName: '',
+                              ).timeout(const Duration(seconds: 4), onTimeout: () {}),
+                            );
                           }
+                          unawaited(
+                            SupabaseService.sendStudentInteraction(
+                              orgId: _effectiveOrgId,
+                              santriName: widget.santriName,
+                              handRaised: false,
+                              isJoin: false,
+                            ).timeout(const Duration(seconds: 4), onTimeout: () {}),
+                          );
+
+                          Navigator.pop(dialogCtx);
+                          Navigator.pop(context);
                         },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFFE11D48),

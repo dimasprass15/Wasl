@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <base href="$FLUTTER_BASE_HREF">
+  <base href="/">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
@@ -926,10 +926,10 @@
         .catch(function () {
           // Fallback offline jika belum melihat update versi ini
           var seenVer = localStorage.getItem('wasl_pwa_update_seen_version');
-          if (seenVer !== '1.0.0+2') {
-            localStorage.setItem('wasl_pwa_update_seen_version', '1.0.0+2');
+          if (seenVer !== '1.0.0+3') {
+            localStorage.setItem('wasl_pwa_update_seen_version', '1.0.0+3');
             setTimeout(function () {
-              showUpdateNotice(dayName, dateStr, timeStr, 'v1.0.0 (Build 2)');
+              showUpdateNotice(dayName, dateStr, timeStr, 'v1.0.0 (Build 3)');
             }, 600);
           }
         });

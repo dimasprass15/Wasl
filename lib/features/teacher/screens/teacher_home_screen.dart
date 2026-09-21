@@ -37,6 +37,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   String _activeSessionClassType = 'private';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
   Timer? _pollTimer;
+  DateTime? _lastSessionEndedTime;
 
   @override
   void initState() {
@@ -80,6 +81,17 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   Future<void> _checkActiveSession() async {
     if (_orgId.isEmpty) return;
+    // Jika guru baru saja mengakhiri sesi dalam 10 detik terakhir,
+    // langsung pastikan status lokal non-aktif & cegah latensi database memicu banner kembali
+    if (_lastSessionEndedTime != null &&
+        DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
+      if (_isSessionLive) {
+        setState(() {
+          _isSessionLive = false;
+        });
+      }
+      return;
+    }
     try {
       final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && mounted) {
@@ -107,6 +119,11 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
+          if (_lastSessionEndedTime != null &&
+              DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10 &&
+              data['is_live'] == true) {
+            return;
+          }
           final isLive = data['is_live'] == true;
           final classType = data['class_type'] ?? 'private';
           setState(() {
@@ -474,6 +491,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   }
 
   void _toggleLiveSession() {
+    _lastSessionEndedTime = null; // Reset saat Guru membuka sesi baru
     final targetClassType = _isSessionLive ? _activeSessionClassType : _selectedClassType;
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -485,8 +503,14 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           classType: targetClassType,
         ),
       ),
-    ).then((_) {
+    ).then((endedSession) {
       if (mounted) {
+        if (endedSession == true) {
+          _lastSessionEndedTime = DateTime.now();
+          setState(() {
+            _isSessionLive = false;
+          });
+        }
         _checkActiveSession();
       }
     });

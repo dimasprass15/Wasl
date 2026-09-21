@@ -696,6 +696,15 @@ class SupabaseService {
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
           
+          // Jika memory cache lokal mencatat sesi baru saja diakhiri (is_live == false),
+          // cegah race condition atau latensi commit database mengembalikan is_live: true
+          final cached = _inMemorySessionCache[orgId];
+          if (cached != null && cached['is_live'] == false && sessionMap['is_live'] == true) {
+            sessionMap['is_live'] = false;
+            sessionMap['active_student_count'] = 0;
+            sessionMap['active_student_name'] = '';
+          }
+
           // Periksa waktu updated_at: jika lebih dari 75 detik tidak ada heartbeat saat is_live true,
           // anggap sesi telah selesai agar tidak nyangkut.
           if (sessionMap['is_live'] == true && sessionMap['updated_at'] != null) {
