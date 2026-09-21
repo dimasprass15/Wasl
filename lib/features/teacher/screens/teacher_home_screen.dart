@@ -1334,12 +1334,19 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                       : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.upload_file_rounded, color: Color(0xFF38BDF8), size: 17),
-                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF38BDF8).withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFF38BDF8), size: 16),
+                            ),
+                            const SizedBox(width: 8),
                             Text(
                               _uploadedPdfs.isEmpty ? 'Pilih & Unggah PDF Kitab' : 'Tambah PDF Ke-2',
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 color: const Color(0xFF38BDF8),
                               ),
