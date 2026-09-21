@@ -1582,49 +1582,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           final targetNameCleanKey = _normalizeParticipantKey(targetName ?? '');
           final myKey = _normalizeParticipantKey(widget.santriName);
 
-          final isMe = (targetCleanKey.isNotEmpty && targetCleanKey == myKey) ||
+          final isTargetMe = (targetCleanKey.isNotEmpty && targetCleanKey == myKey) ||
               (targetNameCleanKey.isNotEmpty && targetNameCleanKey == myKey);
 
-          final nextSpotId = action == 'start' ? targetId : null;
-          final nextSpotName = action == 'start' ? targetName : null;
-          final nextIsSpotlighted = !widget.isGuru && action == 'start' && isMe;
-
-          final hasChanged = _spotlightedStudentId != nextSpotId ||
-              _spotlightedStudentName != nextSpotName ||
-              _isSpotlightedByTeacher != nextIsSpotlighted;
-
-          if (hasChanged) {
+          if (action == 'start') {
             setState(() {
-              if (action == 'start') {
-                _spotlightedStudentId = targetId;
-                _spotlightedStudentName = targetName;
-                _remoteSantriName = targetName ?? 'Santri';
-                _isRemoteSantriOnline = true;
-                if (!widget.isGuru) {
-                  _isSpotlightedByTeacher = isMe;
-                }
-                for (final p in _halaqohRoster.values) {
-                  final pKey = _normalizeParticipantKey(p.id);
-                  final pNameKey = _normalizeParticipantKey(p.name);
-                  p.isSpotlighted = (pKey == targetCleanKey || pNameKey == targetNameCleanKey || pKey == targetNameCleanKey);
-                }
-              } else {
-                _spotlightedStudentId = null;
-                _spotlightedStudentName = null;
-                if (!widget.isGuru) {
-                  _isSpotlightedByTeacher = false;
-                  _isCameraOn = false;
-                }
-                for (final p in _halaqohRoster.values) {
-                  p.isSpotlighted = false;
-                }
+              _spotlightedStudentId = targetId;
+              _spotlightedStudentName = targetName;
+              _remoteSantriName = targetName ?? 'Santri';
+              _isRemoteSantriOnline = true;
+              if (!widget.isGuru) {
+                _isSpotlightedByTeacher = isTargetMe;
+              }
+              for (final p in _halaqohRoster.values) {
+                final pKey = _normalizeParticipantKey(p.id);
+                final pNameKey = _normalizeParticipantKey(p.name);
+                p.isSpotlighted = (pKey == targetCleanKey || pNameKey == targetNameCleanKey || pKey == targetNameCleanKey);
               }
             });
-          }
 
-          // If current user is the spotlighted student
-          if (!widget.isGuru) {
-            if (action == 'start' && isMe) {
+            if (!widget.isGuru && isTargetMe) {
               if (mounted) {
                 ScaffoldMessenger.of(context).hideCurrentSnackBar();
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -1652,19 +1629,74 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   ),
                 );
               }
-            } else if (action == 'end' && _isSpotlightedByTeacher) {
-              if (_livekitRoom != null) {
-                _livekitRoom!.localParticipant?.setCameraEnabled(false);
+            }
+          } else {
+            // ACTION == 'end' (Sesi panggilan selesai - tutup kamera/mic santri dan kembali ke kamera Ustadz)
+            final wasSpotlightedMe = _isSpotlightedByTeacher || isTargetMe;
+            setState(() {
+              _spotlightedStudentId = null;
+              _spotlightedStudentName = null;
+              _isRemoteSantriCameraOn = false;
+              _isRemoteSantriMicOn = false;
+              if (widget.isGuru) {
+                _remoteVideoTrack = null;
               }
+              if (!widget.isGuru) {
+                _isSpotlightedByTeacher = false;
+                if (wasSpotlightedMe) {
+                  _isCameraOn = false;
+                  _isMicOn = false;
+                  _localVideoTrack = null;
+                }
+              }
+              for (final p in _halaqohRoster.values) {
+                p.isSpotlighted = false;
+              }
+            });
+
+            if (!widget.isGuru && wasSpotlightedMe) {
+              // Langsung matikan kamera & mic di stream LiveKit lokal
+              if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
+                unawaited(_livekitRoom!.localParticipant!.setCameraEnabled(false));
+                unawaited(_livekitRoom!.localParticipant!.setMicrophoneEnabled(false));
+              }
+
+              // Broadcast status kamera & mic santri ke seluruh room
+              _broadcastLivekitData({
+                '_event': 'camera_toggle',
+                'camera_on': false,
+                'is_guru': false,
+                'santri_name': widget.santriName,
+              });
+              _broadcastLivekitData({
+                '_event': 'student_interaction',
+                'action': 'mic_camera_update',
+                'student_id': widget.santriName,
+                'santri_name': widget.santriName,
+                'student_mic_on': false,
+                'student_camera_on': false,
+              });
+
               if (mounted) {
+                ScaffoldMessenger.of(context).hideCurrentSnackBar();
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(
-                      '✅ Giliran tilawah Anda telah selesai. Kembali ke mode menyimak.',
-                      style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+                    content: Row(
+                      children: [
+                        const Icon(Icons.check_circle_outline_rounded, color: AppColors.brandMint, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '✅ Giliran tilawah selesai. Kamera & mic ditutup, kembali ke mode menyimak.',
+                            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600, fontSize: 12.5),
+                          ),
+                        ),
+                      ],
                     ),
                     duration: const Duration(seconds: 3),
                     backgroundColor: AppColors.brandDarkNavy,
+                    behavior: SnackBarBehavior.floating,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 );
               }
@@ -2540,9 +2572,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           _normalizeParticipantKey(_spotlightedStudentId!) == studentKey;
 
       if (isCurrentlySpotlighted) {
-        // Unspotlight
+        // Unspotlight - Sesi panggilan santri selesai
         _spotlightedStudentId = null;
         _spotlightedStudentName = null;
+        _isRemoteSantriCameraOn = false;
+        _isRemoteSantriMicOn = false;
+        _remoteVideoTrack = null;
         for (final p in _halaqohRoster.values) {
           p.isSpotlighted = false;
         }
@@ -3710,22 +3745,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
     if (widget.classType == 'halaqoh') {
       // Halaqoh Mode:
-      // If a student is spotlighted by teacher, show Dual Participants Stage (Teacher & Spotlighted Reciter)!
+      // Jika ada santri yang sedang dipanggil / tilawah -> Tampilkan Dual Stage (Ustadz & Santri Tilawah)
       if (_spotlightedStudentId != null || _spotlightedStudentName != null) {
         return _buildDualParticipantsStage(context);
       }
-      // If NO student is spotlighted:
-      // If teacher: Show Solo Teacher stage!
-      if (widget.isGuru) {
-        return _buildSoloParticipantStage(context, isTeacher: true);
-      }
-      // If student:
-      // If teacher is live: Show Solo Teacher stage (Student sees Full Ustadz Video/Avatar)!
-      if (_isRemoteGuruLive) {
-        return _buildSoloParticipantStage(context, isTeacher: true);
-      }
-      // If teacher not joined yet: Show Waiting/Solo stage
-      return _buildSoloParticipantStage(context, isTeacher: false);
+      // Jika TIDAK ada santri yang dipanggil:
+      // Baik Ustadz, santri baru bergabung, maupun santri penyimak: HANYA tampilkan kamera/avatar Ustadz!
+      return _buildSoloParticipantStage(context, isTeacher: true);
     }
 
     // Privat 1-on-1 Mode:
