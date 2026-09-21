@@ -409,6 +409,12 @@ class SupabaseService {
           'current_surah_name': surahName,
           'is_mushaf_open': isMushafOpen,
           'is_whiteboard': isWhiteboard,
+          // KRITIS: Selalu tulis canvas_mode dan active_pdf_* ke DB.
+          // Jika tidak PDF mode, null-kan URL agar murid yang join tidak auto-open PDF stale.
+          'canvas_mode': canvasMode ?? 'mushaf',
+          'active_pdf_url': canvasMode == 'pdf' ? activePdfUrl : null,
+          'active_pdf_name': canvasMode == 'pdf' ? activePdfName : null,
+          'active_pdf_id': canvasMode == 'pdf' ? activePdfId : null,
           if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
           if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
           if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,

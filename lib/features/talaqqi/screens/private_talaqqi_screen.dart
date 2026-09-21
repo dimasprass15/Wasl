@@ -221,10 +221,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _remoteSantriName = widget.santriName;
 
     if (widget.initialPdfs != null && widget.initialPdfs!.isNotEmpty) {
-      // Simpan daftar PDF ke session — tapi JANGAN auto-buka.
-      // Guru harus memilih "Kitab PDF" dari Alat Ajar secara eksplisit.
+      // Simpan daftar PDF ke session — tapi JANGAN auto-buka dan JANGAN set _activePdf.
+      // _activePdf yang non-null akan ikut terkirim di teacher init ke Supabase DB
+      // sebagai activePdfUrl, yang kemudian memicu murid auto-open PDF saat join.
+      // PDF menjadi aktif hanya ketika Guru eksplisit pilih dari Alat Ajar.
       _sessionPdfs = List.from(widget.initialPdfs!);
-      _activePdf = _sessionPdfs.first; // Siap sebagai kandidat aktif
+      // _activePdf tetap null
       // _isMushafOpen dan _canvasMode tetap default (false / mushaf)
     }
 
@@ -848,9 +850,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
         isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
         canvasMode: _canvasMode.name,
-        activePdfUrl: _activePdf?.publicUrl,
-        activePdfName: _activePdf?.fileName,
-        activePdfId: _activePdf?.id,
+        // KRITIS: Hanya kirim activePdfUrl jika benar-benar mode PDF aktif.
+        // Jika null dikirim, DB akan clear field ini (cegah stale data lintas sesi).
+        activePdfUrl: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.publicUrl : null,
+        activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
+        activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
       );
 
@@ -879,9 +883,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
           isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
           canvasMode: _canvasMode.name,
-          activePdfUrl: _activePdf?.publicUrl,
-          activePdfName: _activePdf?.fileName,
-          activePdfId: _activePdf?.id,
+          // KRITIS: Hanya kirim activePdfUrl saat mode PDF benar-benar aktif.
+          activePdfUrl: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.publicUrl : null,
+          activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
+          activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
           fontMultiplier: _mushafFontSizeMultiplier,
           activeStudentCount: _effectiveClassType == 'halaqoh'
               ? _halaqohRoster.length
@@ -932,7 +937,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           });
         }
 
-        if (active['canvas_mode'] == 'pdf' || (active['active_pdf_url'] != null && active['active_pdf_url'].toString().isNotEmpty)) {
+        // KRITIS: Hanya picu PDF sync jika canvas_mode eksplisit 'pdf'.
+        // Jangan pernah picu dari active_pdf_url saja — bisa jadi data stale
+        // dari sesi sebelumnya yang tersimpan di DB dan belum di-clear.
+        if (active['canvas_mode'] == 'pdf') {
           _applyPdfSync(active);
         } else if (active['is_whiteboard'] == true || active['canvas_mode'] == 'whiteboard') {
           setState(() {
