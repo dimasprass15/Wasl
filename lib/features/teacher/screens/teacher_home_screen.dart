@@ -660,9 +660,11 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+          child: ResponsiveContentContainer(
+            maxContentWidth: 1000,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               // ================================================================
               // KETERANGAN LEMBAGA & PROFILE GURU (DI BAWAH HEADER)
               // ================================================================
@@ -1078,6 +1080,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 }

@@ -68,15 +68,18 @@ class _MushafSurahPickerSheetState extends State<MushafSurahPickerSheet> {
       return s.nama.toLowerCase().contains(q) || s.number.toString().contains(q);
     }).toList();
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.80,
-      decoration: const BoxDecoration(
-        color: Color(0xFF0F172A),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        border: Border(
-          top: BorderSide(color: Color(0xFFD97706), width: 2),
-        ),
-      ),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: Container(
+          height: MediaQuery.of(context).size.height * 0.80,
+          decoration: const BoxDecoration(
+            color: Color(0xFF0F172A),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            border: Border(
+              top: BorderSide(color: Color(0xFFD97706), width: 2),
+            ),
+          ),
       child: Column(
         children: [
           // Drag Handle & Header
@@ -299,6 +302,8 @@ class _MushafSurahPickerSheetState extends State<MushafSurahPickerSheet> {
           ),
         ],
       ),
-    );
-  }
+    ),
+  ),
+);
+}
 }

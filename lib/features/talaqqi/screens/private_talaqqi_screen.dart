@@ -3465,7 +3465,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               // 3. BOTTOM CONTROL DOCK (PERMANENTLY VISIBLE & STABLE)
               // ================================================================
               Positioned(
-                bottom: 20,
+                bottom: (MediaQuery.of(context).orientation == Orientation.landscape &&
+                        MediaQuery.of(context).size.height < 560)
+                    ? 8
+                    : 20,
                 left: 0,
                 right: 0,
                 child: ResponsiveContentContainer(
@@ -3746,14 +3749,18 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   Widget _buildSoloParticipantStage(BuildContext context, {required bool isTeacher}) {
     final isHalaqoh = widget.classType == 'halaqoh';
     final isStudentViewingTeacher = !widget.isGuru && isTeacher && _isRemoteGuruLive;
+    final isCompactLandscape = MediaQuery.of(context).orientation == Orientation.landscape &&
+        MediaQuery.of(context).size.height < 560;
 
     return Container(
       color: const Color(0xFF070B14),
       child: SafeArea(
         child: Padding(
           padding: EdgeInsets.only(
-            top: 60,
-            bottom: context.responsiveValue<double>(mobile: 88, tablet: 96),
+            top: isCompactLandscape ? 44 : 60,
+            bottom: isCompactLandscape
+                ? 68
+                : context.responsiveValue<double>(mobile: 88, tablet: 96),
             left: context.responsiveValue<double>(mobile: 12, tablet: 20),
             right: context.responsiveValue<double>(mobile: 12, tablet: 20),
           ),
@@ -3887,14 +3894,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         final orientation = MediaQuery.of(context).orientation;
         final isLandscape = orientation == Orientation.landscape ||
             constraints.maxWidth > constraints.maxHeight;
+        final isCompactLandscape = isLandscape && MediaQuery.of(context).size.height < 560;
 
         return Container(
           color: const Color(0xFF070B14),
           child: SafeArea(
             child: Padding(
               padding: EdgeInsets.only(
-                top: 60,
-                bottom: context.responsiveValue<double>(mobile: 88, tablet: 96),
+                top: isCompactLandscape ? 44 : 60,
+                bottom: isCompactLandscape
+                    ? 68
+                    : context.responsiveValue<double>(mobile: 88, tablet: 96),
                 left: context.responsiveValue<double>(mobile: 12, tablet: 20),
                 right: context.responsiveValue<double>(mobile: 12, tablet: 20),
               ),
@@ -4614,16 +4624,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // --- A. TAMPILAN TABLET / LANDSCAPE (KIRI: 2 KARTU PESERTA BERTINGKAT, KANAN: KONTEN KANVAS) ---
   Widget _buildLandscapeSplitMushafStage(
       BuildContext context, BoxConstraints constraints) {
+    final isCompactLandscape = MediaQuery.of(context).size.height < 560;
     final cameraPanelWidth =
-        (constraints.maxWidth * 0.30).clamp(240.0, 320.0);
+        (constraints.maxWidth * 0.30).clamp(200.0, 320.0);
 
     return Container(
       color: const Color(0xFF070B14),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.only(
-            top: 56,
-            bottom: 84, // Spacing for bottom control dock
+          padding: EdgeInsets.only(
+            top: isCompactLandscape ? 44 : 56,
+            bottom: isCompactLandscape ? 68 : 84, // Spacing for bottom control dock
             left: 14,
             right: 14,
           ),
@@ -5548,13 +5559,19 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     LinearGradient? activeGradient,
     required VoidCallback onTap,
   }) {
+    final isCompactLandscape = MediaQuery.of(context).orientation == Orientation.landscape &&
+        MediaQuery.of(context).size.height < 560;
+    final buttonHeight = isCompactLandscape ? 46.0 : 58.0;
+    final iconSize = isCompactLandscape ? 18.0 : 21.0;
+    final fontSize = isCompactLandscape ? 9.0 : 10.0;
+
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          height: 58,
+          height: buttonHeight,
           decoration: BoxDecoration(
             gradient: isActive ? activeGradient : null,
             color: isActive
@@ -5583,7 +5600,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             children: [
               Icon(
                 icon,
-                size: 21,
+                size: iconSize,
                 color: isActive ? Colors.white : Colors.white70,
               ),
               Padding(
@@ -5593,7 +5610,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   child: Text(
                     label,
                     style: GoogleFonts.plusJakartaSans(
-                      fontSize: 10,
+                      fontSize: fontSize,
                       fontWeight: FontWeight.w700,
                       color: isActive ? Colors.white : Colors.white70,
                     ),

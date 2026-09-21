@@ -97,21 +97,9 @@ class AppUpdateService {
       final cachedVersion = prefs.getString(_keyCachedVersion);
 
       if (cachedVersion == null) {
-        // Anggap pembukaan pertama pada versi baru ini sebagai pembaruan aktif
-        final now = DateTime.now();
+        // Pembukaan pertama kali pada instalasi baru: simpan versi tanpa menampilkan notifikasi pembaruan
         await prefs.setString(_keyCachedVersion, versionIdentifier);
-        await prefs.setBool(_keyPendingNotice, true);
-        await prefs.setString(_keyLastUpdateTime, now.toIso8601String());
-        await prefs.setString(_keyLastUpdateVersion, versionIdentifier);
-
-        return AppUpdateInfo(
-          version: currentVersion,
-          buildNumber: buildNumber,
-          updateTime: now,
-          dayName: formatIndoDay(now),
-          formattedDate: formatIndoDate(now),
-          formattedTime: formatIndoTime(now),
-        );
+        return null;
       }
 
       // Deteksi jika versi berbeda (Aplikasi baru saja diperbarui)
@@ -219,169 +207,172 @@ class _AppUpdateDialog extends StatelessWidget {
             ],
           ),
           child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Glowing Icon Badge
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF059669), Color(0xFF10B981)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF10B981).withValues(alpha: 0.45),
-                        blurRadius: 20,
-                        offset: const Offset(0, 4),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Glowing Icon Badge
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF059669), Color(0xFF10B981)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                       ),
-                    ],
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.45),
+                          blurRadius: 20,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Center(
+                      child: Icon(
+                        Icons.auto_awesome_rounded,
+                        color: Colors.white,
+                        size: 34,
+                      ),
+                    ),
                   ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
+                  const SizedBox(height: 16),
+
+                  // Title
+                  Text(
+                    'Aplikasi Berhasil Diperbarui!',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
                       color: Colors.white,
-                      size: 36,
+                      letterSpacing: -0.3,
                     ),
                   ),
-                ),
-                const SizedBox(height: 18),
+                  const SizedBox(height: 6),
 
-                // Title
-                Text(
-                  'Aplikasi Berhasil Diperbarui!',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                // Subtitle
-                Text(
-                  'PWA Wasl telah diperbarui otomatis ke versi terbaru dengan peningkatan stabilitas kelas.',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    color: Colors.white70,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // Update Metadata Card (Hari, Tanggal, Jam, Versi)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.10),
+                  // Subtitle
+                  Text(
+                    'PWA Wasl telah diperbarui otomatis ke versi terbaru dengan peningkatan stabilitas kelas.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      color: Colors.white70,
+                      height: 1.4,
                     ),
                   ),
-                  child: Column(
+                  const SizedBox(height: 16),
+
+                  // Update Metadata Card (Hari, Tanggal, Jam, Versi)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.10),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        _buildInfoRow(
+                          icon: Icons.calendar_today_rounded,
+                          iconColor: const Color(0xFF38BDF8),
+                          label: 'Hari Pembaruan',
+                          value: info.dayName,
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Divider(color: Colors.white10, height: 1),
+                        ),
+                        _buildInfoRow(
+                          icon: Icons.event_available_rounded,
+                          iconColor: AppColors.brandGold,
+                          label: 'Tanggal',
+                          value: info.formattedDate,
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Divider(color: Colors.white10, height: 1),
+                        ),
+                        _buildInfoRow(
+                          icon: Icons.access_time_filled_rounded,
+                          iconColor: const Color(0xFF34D399),
+                          label: 'Pukul / Jam',
+                          value: info.formattedTime,
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 6),
+                          child: Divider(color: Colors.white10, height: 1),
+                        ),
+                        _buildInfoRow(
+                          icon: Icons.verified_rounded,
+                          iconColor: const Color(0xFFA78BFA),
+                          label: 'Versi Rilis',
+                          value: 'v${info.version} (Build ${info.buildNumber})',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Information Badge
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _buildInfoRow(
-                        icon: Icons.calendar_today_rounded,
-                        iconColor: const Color(0xFF38BDF8),
-                        label: 'Hari Pembaruan',
-                        value: info.dayName,
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        size: 14,
+                        color: Color(0xFF10B981),
                       ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Divider(color: Colors.white10, height: 1),
-                      ),
-                      _buildInfoRow(
-                        icon: Icons.event_available_rounded,
-                        iconColor: AppColors.brandGold,
-                        label: 'Tanggal',
-                        value: info.formattedDate,
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Divider(color: Colors.white10, height: 1),
-                      ),
-                      _buildInfoRow(
-                        icon: Icons.access_time_filled_rounded,
-                        iconColor: const Color(0xFF34D399),
-                        label: 'Pukul / Jam',
-                        value: info.formattedTime,
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 8),
-                        child: Divider(color: Colors.white10, height: 1),
-                      ),
-                      _buildInfoRow(
-                        icon: Icons.verified_rounded,
-                        iconColor: const Color(0xFFA78BFA),
-                        label: 'Versi Rilis',
-                        value: 'v${info.version} (Build ${info.buildNumber})',
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'PWA Anda selalu up-to-date tanpa perlu instal ulang.',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11,
+                            color: const Color(0xFF10B981),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
+                  const SizedBox(height: 18),
 
-                // Information Badge
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.check_circle_rounded,
-                      size: 15,
-                      color: Color(0xFF10B981),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
+                  // Action Button
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.of(context).pop();
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
                       child: Text(
-                        'PWA Anda selalu up-to-date tanpa perlu instal ulang.',
+                        'Alhamdulillah, Lanjutkan',
                         style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          color: const Color(0xFF10B981),
-                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 22),
-
-                // Action Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      Navigator.of(context).pop();
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF059669),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: Text(
-                      'Alhamdulillah, Lanjutkan',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

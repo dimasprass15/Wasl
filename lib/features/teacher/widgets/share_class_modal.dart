@@ -158,12 +158,14 @@ class _ShareClassModalState extends State<ShareClassModal> {
       ),
       child: ResponsiveContentContainer(
         maxContentWidth: 560,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Handle Bar
-            Center(
+        child: SingleChildScrollView(
+          physics: const BouncingScrollPhysics(),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Handle Bar
+              Center(
               child: Container(
                 width: 44,
                 height: 4.5,
@@ -406,6 +408,7 @@ class _ShareClassModalState extends State<ShareClassModal> {
           ],
         ),
       ),
-    );
+    ),
+  );
   }
 }
