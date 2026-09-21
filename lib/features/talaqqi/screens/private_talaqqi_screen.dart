@@ -820,6 +820,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
           isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
           canvasMode: _canvasMode.name,
+          activePdfUrl: _activePdf?.publicUrl,
+          activePdfName: _activePdf?.fileName,
+          activePdfId: _activePdf?.id,
           fontMultiplier: _mushafFontSizeMultiplier,
           activeStudentCount: _effectiveClassType == 'halaqoh'
               ? _halaqohRoster.length
@@ -874,7 +877,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         if (surahNum != null && surahNum != _currentSurahNumber) {
           await _loadSurahVerses(surahNum, broadcast: false);
         }
-        if (active['is_whiteboard'] == true || active['canvas_mode'] == 'whiteboard') {
+
+        if (active['canvas_mode'] == 'pdf' || (active['active_pdf_url'] != null && active['active_pdf_url'].toString().isNotEmpty)) {
+          _applyPdfSync(active);
+        } else if (active['is_whiteboard'] == true || active['canvas_mode'] == 'whiteboard') {
           setState(() {
             _isMushafOpen = true;
             _canvasMode = TalaqqiCanvasMode.whiteboard;
@@ -1291,39 +1297,52 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // --- Handlers Sinkronisasi Kitab / Dokumen PDF Interaktif ---
   void _applyPdfSync(Map<String, dynamic> data) {
     if (!mounted || widget.isGuru) return;
-    final url = data['url'] as String? ?? data['active_pdf_url'] as String? ?? '';
-    final name = data['name'] as String? ?? data['active_pdf_name'] as String? ?? 'Dokumen.pdf';
-    final id = data['id'] as String? ?? data['active_pdf_id'] as String? ?? '';
+    final url = (data['url'] ?? data['active_pdf_url'] ?? '').toString().trim();
+    final name = (data['name'] ?? data['active_pdf_name'] ?? '').toString().trim();
+    final id = (data['id'] ?? data['active_pdf_id'] ?? '').toString().trim();
     final page = (data['page'] as num?)?.toInt() ?? (data['current_page'] as num?)?.toInt() ?? 1;
     final total = (data['total'] as num?)?.toInt() ?? (data['total_pages'] as num?)?.toInt() ?? 1;
     final zoom = (data['zoom'] as num?)?.toDouble() ?? (data['zoom_scale'] as num?)?.toDouble() ?? 1.0;
     final sx = (data['sx'] as num?)?.toDouble() ?? (data['scroll_ratio_x'] as num?)?.toDouble() ?? 0.0;
     final sy = (data['sy'] as num?)?.toDouble() ?? (data['scroll_ratio_y'] as num?)?.toDouble() ?? 0.0;
 
-    setState(() {
-      _isMushafOpen = true;
-      _canvasMode = TalaqqiCanvasMode.pdf;
-      if (_activePdf == null || _activePdf!.publicUrl != url || _activePdf!.id != id) {
-        _activePdf = SessionPdfItem(
-          id: id.isNotEmpty ? id : 'pdf_active',
-          fileName: name,
-          storagePath: '',
-          publicUrl: url,
-          fileSizeBytes: 0,
+    final effectiveUrl = url.isNotEmpty ? url : (_activePdf?.publicUrl ?? '');
+    final effectiveName = name.isNotEmpty ? name : (_activePdf?.fileName ?? 'Dokumen.pdf');
+    final effectiveId = id.isNotEmpty ? id : (_activePdf?.id ?? 'pdf_active');
+
+    final isDifferentPdf = _activePdf == null || _activePdf!.publicUrl != effectiveUrl || _activePdf!.id != effectiveId;
+    final isDifferentSync = _pdfSyncState.currentPage != page ||
+        _pdfSyncState.totalPages != total ||
+        _pdfSyncState.zoomScale != zoom ||
+        _canvasMode != TalaqqiCanvasMode.pdf ||
+        !_isMushafOpen;
+
+    if (isDifferentPdf || isDifferentSync) {
+      setState(() {
+        _isMushafOpen = true;
+        _canvasMode = TalaqqiCanvasMode.pdf;
+        if (isDifferentPdf && effectiveUrl.isNotEmpty) {
+          _activePdf = SessionPdfItem(
+            id: effectiveId,
+            fileName: effectiveName,
+            storagePath: '',
+            publicUrl: effectiveUrl,
+            fileSizeBytes: 0,
+          );
+        }
+        _pdfSyncState = _pdfSyncState.copyWith(
+          activePdfId: effectiveId,
+          activePdfUrl: effectiveUrl,
+          activePdfName: effectiveName,
+          currentPage: page,
+          totalPages: total,
+          zoomScale: zoom,
+          scrollRatioX: sx,
+          scrollRatioY: sy,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
         );
-      }
-      _pdfSyncState = PdfSyncState(
-        activePdfId: id,
-        activePdfUrl: url,
-        activePdfName: name,
-        currentPage: page,
-        totalPages: total,
-        zoomScale: zoom,
-        scrollRatioX: sx,
-        scrollRatioY: sy,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-      );
-    });
+      });
+    }
   }
 
   void _onPdfSwitched(SessionPdfItem pdf) {
@@ -1375,6 +1394,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       isMushafOpen: false,
       isWhiteboard: false,
       canvasMode: 'pdf',
+      activePdfUrl: _pdfSyncState.activePdfUrl,
+      activePdfName: _pdfSyncState.activePdfName,
+      activePdfId: _pdfSyncState.activePdfId,
     );
   }
 

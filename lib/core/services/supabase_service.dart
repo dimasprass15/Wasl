@@ -361,6 +361,9 @@ class SupabaseService {
     bool? teacherCameraOn,
     int? activeStudentCount,
     String? activeStudentName,
+    String? activePdfUrl,
+    String? activePdfName,
+    String? activePdfId,
     String? spotlightedStudentId,
     String? spotlightedStudentName,
   }) async {
@@ -376,6 +379,9 @@ class SupabaseService {
       'is_mushaf_open': isMushafOpen,
       'is_whiteboard': isWhiteboard,
       if (canvasMode != null) 'canvas_mode': canvasMode,
+      if (activePdfUrl != null) 'active_pdf_url': activePdfUrl,
+      if (activePdfName != null) 'active_pdf_name': activePdfName,
+      if (activePdfId != null) 'active_pdf_id': activePdfId,
       if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
       if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
       if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
@@ -386,6 +392,7 @@ class SupabaseService {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
 
+    _inMemorySessionCache[orgId] = payload;
     _emitRealtimeEvent(orgId, 'session_update', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {

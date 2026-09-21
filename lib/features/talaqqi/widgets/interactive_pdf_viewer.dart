@@ -486,6 +486,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     if (pdf.localBytes != null && pdf.localBytes!.isNotEmpty) {
       return PdfViewer.data(
         pdf.localBytes!,
+        key: ValueKey('pdf_data_${pdf.id}_${pdf.fileName}'),
         sourceName: pdf.fileName,
         controller: _pdfController,
         params: PdfViewerParams(
@@ -513,6 +514,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     if (pdf.publicUrl.isNotEmpty) {
       return PdfViewer.uri(
         Uri.parse(pdf.publicUrl),
+        key: ValueKey('pdf_uri_${pdf.id}_${pdf.publicUrl}'),
         controller: _pdfController,
         params: PdfViewerParams(
           enableTextSelection: false,
