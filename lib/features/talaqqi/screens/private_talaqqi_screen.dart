@@ -502,11 +502,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         shouldSetState = true;
       }
     } else if (isMushaf == false) {
-      // Tutup SEMUA mode (mushaf, whiteboard, pdf) — bukan hanya mushaf.
-      // Sebelumnya hanya cek _canvasMode == mushaf sehingga PDF mode diabaikan.
-      if (_isMushafOpen) {
+      // HANYA tutup mode mushaf. PDF dan Whiteboard dikendalikan event mereka sendiri.
+      // Jika kita tutup semua di sini, FLICKER terjadi:
+      // Guru mode PDF kirim mushaf_sync(is_mushaf_open:false) → close PDF
+      // → lalu pdf_sync tiba → open PDF = bolak-balik!
+      if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf) {
         _isMushafOpen = false;
-        _canvasMode = TalaqqiCanvasMode.mushaf;
         shouldSetState = true;
       }
     }
@@ -1049,8 +1050,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               }
             } else if (data['is_mushaf_open'] == true && data['canvas_mode'] != 'pdf') {
               _applyMushafSync(data);
-            } else if (data['is_mushaf_open'] == false || data['canvas_mode'] == 'mushaf') {
-              // Tutup semua mode (mushaf, whiteboard, pdf) saat Guru menutup media
+            } else if (data['canvas_mode'] == 'mushaf') {
+              // Guru kembali ke mode normal (tidak ada media terbuka).
+              // canvas_mode 'mushaf' eksplisit dari Guru adalah sinyal pasti bahwa
+              // tidak ada PDF / Whiteboard yang aktif. Tutup semua mode di sisi Murid.
               if (_isMushafOpen) {
                 setState(() {
                   _isMushafOpen = false;

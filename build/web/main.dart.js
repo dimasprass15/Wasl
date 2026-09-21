@@ -112127,8 +112127,7 @@ case 7:if(!p.R8||p.RG!==B.al){p.R8=!0
 p.RG=B.al
 k=j}s=4
 break
-case 5:if(n===!1)if(p.R8){p.R8=!1
-p.RG=B.al
+case 5:if(n===!1)if(p.R8&&p.RG===B.al){p.R8=!1
 k=j}case 4:if(k&&p.c!=null)p.N(new A.aOc())
 case 1:return A.j(q,r)}})
 return A.k($async$pB,r)},
@@ -113678,32 +113677,32 @@ q=q!=null&&r.cl(q)===s.d}else q=!0
 r.db=q},
 $S:0}
 A.aQ1.prototype={
-$1(a2){var s,r,q,p,o,n,m,l,k,j,i,h,g,f=null,e="is_live",d="teacher_name",c="teacher_mic_on",b="teacher_camera_on",a="canvas_mode",a0="is_mushaf_open",a1=this.a
-if(a1.c!=null){s={}
-r=a1.k4
-r=r==null?f:r.x.gcK(0).eD(0,new A.aPO(a1))
+$1(a1){var s,r,q,p,o,n,m,l,k,j,i,h,g,f=null,e="is_live",d="teacher_name",c="teacher_mic_on",b="teacher_camera_on",a="canvas_mode",a0=this.a
+if(a0.c!=null){s={}
+r=a0.k4
+r=r==null?f:r.x.gcK(0).eD(0,new A.aPO(a0))
 q=r===!0
-p=J.d(a2.h(0,e),!0)
-if(p||q)a1.Ky()
-r=A.b1(a2.h(0,d))
-o=(r==null?f:r.length!==0)===!0?A.aU(a2.h(0,d)):a1.z
+p=J.d(a1.h(0,e),!0)
+if(p||q)a0.Ky()
+r=A.b1(a1.h(0,d))
+o=(r==null?f:r.length!==0)===!0?A.aU(a1.h(0,d)):a0.z
 r=!q
 n=!r||p
-m=a2.ac(0,c)?J.d(a2.h(0,c),!0):a1.at
-l=a2.ac(0,b)?J.d(a2.h(0,b),!0):a1.ay
-k=s.a=a1.cx
-j=s.b=a1.cy
-i=a1.a
-if(i.r&&i.w==="halaqoh"){h=a2.h(0,"spotlighted_student_id")
-g=a2.h(0,"spotlighted_student_name")
+m=a1.ac(0,c)?J.d(a1.h(0,c),!0):a0.at
+l=a1.ac(0,b)?J.d(a1.h(0,b),!0):a0.ay
+k=s.a=a0.cx
+j=s.b=a0.cy
+i=a0.a
+if(i.r&&i.w==="halaqoh"){h=a1.h(0,"spotlighted_student_id")
+g=a1.h(0,"spotlighted_student_name")
 k=s.a=typeof h=="string"&&B.c.aV(h).length!==0?B.c.aV(h):f
-j=s.b=typeof g=="string"&&B.c.aV(g).length!==0?B.c.aV(g):f}if(a1.z!==o||a1.x!==n||a1.at!==m||a1.ay!==l||a1.cx!=k||a1.cy!=j)a1.N(new A.aPQ(s,a1,o,n,m,l))
-if(J.d(a2.h(0,a),"pdf"))a1.AX(a2)
-else if(J.d(a2.h(0,"is_whiteboard"),!0)||J.d(a2.h(0,a),"whiteboard")){if(!a1.R8||a1.RG!==B.a6)a1.N(new A.aPR(a1))}else if(J.d(a2.h(0,a0),!0)&&!J.d(a2.h(0,a),"pdf"))a1.pB(a2)
-else if(J.d(a2.h(0,a0),!1)||J.d(a2.h(0,a),"mushaf"))if(a1.R8)a1.N(new A.aPS(a1))
-if(J.d(a2.h(0,"is_temporary_away"),!0))a1.N(new A.aPT(a1))
-else if(J.d(a2.h(0,e),!0))a1.N(new A.aPU(a1))
-if(J.d(a2.h(0,e),!1)&&r&&!a1.fx)a1.JE()}},
+j=s.b=typeof g=="string"&&B.c.aV(g).length!==0?B.c.aV(g):f}if(a0.z!==o||a0.x!==n||a0.at!==m||a0.ay!==l||a0.cx!=k||a0.cy!=j)a0.N(new A.aPQ(s,a0,o,n,m,l))
+if(J.d(a1.h(0,a),"pdf"))a0.AX(a1)
+else if(J.d(a1.h(0,"is_whiteboard"),!0)||J.d(a1.h(0,a),"whiteboard")){if(!a0.R8||a0.RG!==B.a6)a0.N(new A.aPR(a0))}else if(J.d(a1.h(0,"is_mushaf_open"),!0)&&!J.d(a1.h(0,a),"pdf"))a0.pB(a1)
+else if(J.d(a1.h(0,a),"mushaf"))if(a0.R8)a0.N(new A.aPS(a0))
+if(J.d(a1.h(0,"is_temporary_away"),!0))a0.N(new A.aPT(a0))
+else if(J.d(a1.h(0,e),!0))a0.N(new A.aPU(a0))
+if(J.d(a1.h(0,e),!1)&&r&&!a0.fx)a0.JE()}},
 $S:14}
 A.aPO.prototype={
 $1(a){var s
