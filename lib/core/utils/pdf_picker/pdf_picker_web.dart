@@ -10,16 +10,33 @@ class PdfPickerWeb implements PdfPickerBase {
   @override
   Future<PickedPdfFile?> pickPdf() async {
     final completer = Completer<PickedPdfFile?>();
+
+    // Dalam mode PWA Standalone (iOS / Android), elemen input TIDAK boleh 'display: none'
+    // karena browser security policy akan memblokir dialog pemilihan file.
+    // Gunakan position fixed off-screen dengan opacity 0.
     final input = html.FileUploadInputElement()
       ..accept = '.pdf,application/pdf'
-      ..style.display = 'none';
+      ..style.position = 'fixed'
+      ..style.top = '-9999px'
+      ..style.left = '-9999px'
+      ..style.opacity = '0'
+      ..style.pointerEvents = 'none';
 
     html.document.body?.append(input);
 
-    input.onChange.listen((event) {
+    StreamSubscription? changeSub;
+    StreamSubscription? focusSub;
+
+    void cleanup() {
+      changeSub?.cancel();
+      focusSub?.cancel();
+      input.remove();
+    }
+
+    changeSub = input.onChange.listen((event) {
       final files = input.files;
       if (files == null || files.isEmpty) {
-        input.remove();
+        cleanup();
         if (!completer.isCompleted) completer.complete(null);
         return;
       }
@@ -54,19 +71,36 @@ class PdfPickerWeb implements PdfPickerBase {
         } catch (e) {
           completer.complete(null);
         } finally {
-          input.remove();
+          cleanup();
         }
       });
 
       reader.onError.listen((_) {
-        input.remove();
+        cleanup();
         if (!completer.isCompleted) completer.complete(null);
       });
 
       reader.readAsArrayBuffer(file);
     });
 
-    input.click();
+    // Deteksi jika user menutup dialog file tanpa memilih file di browser/PWA
+    focusSub = html.window.onFocus.listen((_) {
+      Future.delayed(const Duration(seconds: 1), () {
+        if (!completer.isCompleted && (input.files == null || input.files!.isEmpty)) {
+          cleanup();
+          completer.complete(null);
+        }
+      });
+    });
+
+    // Buka dialog pemilihan file
+    try {
+      input.click();
+    } catch (e) {
+      cleanup();
+      if (!completer.isCompleted) completer.complete(null);
+    }
+
     return completer.future;
   }
 }

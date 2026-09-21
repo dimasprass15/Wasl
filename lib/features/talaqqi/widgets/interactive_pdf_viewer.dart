@@ -17,6 +17,7 @@ class InteractivePdfViewer extends StatefulWidget {
   final Color selectedColor;
   final double strokeWidth;
   final bool isDrawingActive;
+  final ValueNotifier<int>? canvasUpdateNotifier;
 
   // Callback dari Ustadz
   final ValueChanged<SessionPdfItem>? onPdfSwitched;
@@ -42,6 +43,7 @@ class InteractivePdfViewer extends StatefulWidget {
     this.selectedColor = const Color(0xFFF59E0B),
     this.strokeWidth = 3.5,
     this.isDrawingActive = true,
+    this.canvasUpdateNotifier,
     this.onPdfSwitched,
     this.onSyncStateChanged,
     this.onStrokeStart,
@@ -235,8 +237,34 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             ),
           ),
 
-          // 2. Lapisan Anotasi Interaktif (Coretan & Laser terisolasi di layer GPU sendiri)
-          if (widget.isDrawingActive || widget.strokes.isNotEmpty || widget.laserData != null)
+          // 2. Lapisan Anotasi Interaktif (Coretan & Laser terisolasi di layer GPU sendiri & Repaint Realtime)
+          if (widget.canvasUpdateNotifier != null)
+            Positioned.fill(
+              child: ValueListenableBuilder<int>(
+                valueListenable: widget.canvasUpdateNotifier!,
+                builder: (context, _, __) {
+                  return RepaintBoundary(
+                    child: InteractiveDrawingCanvas(
+                      strokes: widget.strokes,
+                      currentStroke: widget.currentStroke,
+                      laserData: widget.laserData,
+                      isInteractive: widget.isTeacher && widget.isDrawingActive,
+                      isVisible: true,
+                      currentTool: widget.currentTool,
+                      selectedColor: widget.selectedColor,
+                      strokeWidth: widget.strokeWidth,
+                      onStrokeStart: widget.onStrokeStart,
+                      onStrokeUpdate: widget.onStrokeUpdate,
+                      onStrokeEnd: widget.onStrokeEnd,
+                      onStrokeErased: widget.onStrokeErased,
+                      onLaserPointerMoved: widget.onLaserPointerMoved,
+                      onLaserPointerEnded: widget.onLaserPointerEnded,
+                    ),
+                  );
+                },
+              ),
+            )
+          else if (widget.isDrawingActive || widget.strokes.isNotEmpty || widget.laserData != null)
             Positioned.fill(
               child: RepaintBoundary(
                 child: InteractiveDrawingCanvas(

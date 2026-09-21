@@ -1406,6 +1406,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         selectedColor: _activeAnnotationColor,
         strokeWidth: 3.5,
         isDrawingActive: _isDrawingActive,
+        canvasUpdateNotifier: _canvasUpdateNotifier,
         onPdfSwitched: _onPdfSwitched,
         onSyncStateChanged: _onPdfSyncStateChanged,
         onStrokeStart: _onStrokeStart,
