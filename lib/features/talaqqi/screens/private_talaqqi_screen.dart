@@ -244,13 +244,18 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _recordTeacherHeartbeat() {
     _lastTeacherHeartbeatReceivedTime = DateTime.now().millisecondsSinceEpoch;
-    if ((_isTeacherReconnecting || !_isRemoteGuruLive) && mounted) {
-      setState(() {
-        _isTeacherReconnecting = false;
-        _isRemoteGuruLive = true;
-      });
+    // Hanya panggil setState jika state benar-benar berubah, agar tidak memicu
+    // rebuild widget tree yang menyebabkan flicker pada VideoTrackRenderer.
+    if (mounted && (_isTeacherReconnecting || !_isRemoteGuruLive)) {
+      final wasReconnecting = _isTeacherReconnecting;
+      final wasLive = _isRemoteGuruLive;
+      _isTeacherReconnecting = false;
+      _isRemoteGuruLive = true;
       _reconnectTimer?.cancel();
       _teacherDisconnectedSeconds = 0;
+      if (wasReconnecting || !wasLive) {
+        setState(() {});
+      }
     }
   }
 
@@ -907,8 +912,22 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             final newIsLive = hasGuruInLivekit || isLiveInPayload;
             final newMicOn = data.containsKey('teacher_mic_on') ? data['teacher_mic_on'] == true : _isRemoteGuruMicOn;
             final newCamOn = data.containsKey('teacher_camera_on') ? data['teacher_camera_on'] == true : _isRemoteGuruCameraOn;
-            final newSpotId = widget.classType == 'halaqoh' ? (data['spotlighted_student_id'] as String?) : _spotlightedStudentId;
-            final newSpotName = widget.classType == 'halaqoh' ? (data['spotlighted_student_name'] as String?) : _spotlightedStudentName;
+
+            // Normalisasi null vs empty string agar tidak menyebabkan setState spurious
+            // yang memicu flicker kamera di sisi Santri saat heartbeat Guru
+            String? rawSpotId;
+            String? rawSpotName;
+            if (widget.classType == 'halaqoh') {
+              final spotIdRaw = data['spotlighted_student_id'];
+              final spotNameRaw = data['spotlighted_student_name'];
+              rawSpotId = (spotIdRaw is String && spotIdRaw.trim().isNotEmpty) ? spotIdRaw.trim() : null;
+              rawSpotName = (spotNameRaw is String && spotNameRaw.trim().isNotEmpty) ? spotNameRaw.trim() : null;
+            } else {
+              rawSpotId = _spotlightedStudentId;
+              rawSpotName = _spotlightedStudentName;
+            }
+            final newSpotId = rawSpotId;
+            final newSpotName = rawSpotName;
 
             if (_remoteGuruName != newTeacherName ||
                 _isRemoteGuruLive != newIsLive ||
@@ -925,8 +944,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 if (!_isRemoteGuruCameraOn) {
                   _remoteVideoTrack = null;
                 }
-                _spotlightedStudentId = (newSpotId != null && newSpotId.isNotEmpty) ? newSpotId : null;
-                _spotlightedStudentName = (newSpotName != null && newSpotName.isNotEmpty) ? newSpotName : null;
+                _spotlightedStudentId = newSpotId;
+                _spotlightedStudentName = newSpotName;
                 _isSpotlightedByTeacher = (_spotlightedStudentName != null &&
                         _normalizeParticipantKey(_spotlightedStudentName!) == myKey) ||
                     (_spotlightedStudentId != null &&
@@ -1725,16 +1744,22 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           final isGuru = data['is_guru'] == true;
           final sName = (data['santri_name'] ?? data['student_id'] ?? '').toString().trim();
           final sId = (data['student_id'] ?? '').toString().trim();
-          setState(() {
+          // Hanya update flag boolean saja. JANGAN nullifikasi _remoteVideoTrack di sini
+          // karena LiveKit TrackSubscribed/TrackMuted/TrackUnmuted event sudah mengatur
+          // _remoteVideoTrack secara akurat. Mengeset null di sini menyebabkan race
+          // condition dengan event listener yang menghasilkan rapid null→set→null→set
+          // siklus yang memicu flicker kamera di web build.
+          {
+            bool needsRebuild = false;
             if (isGuru) {
-              _isRemoteGuruCameraOn = camOn;
-              if (!camOn) {
-                _remoteVideoTrack = null;
+              if (_isRemoteGuruCameraOn != camOn) {
+                _isRemoteGuruCameraOn = camOn;
+                needsRebuild = true;
               }
             } else {
-              _isRemoteSantriCameraOn = camOn;
-              if (!camOn && widget.classType == 'private') {
-                _remoteVideoTrack = null;
+              if (_isRemoteSantriCameraOn != camOn) {
+                _isRemoteSantriCameraOn = camOn;
+                needsRebuild = true;
               }
               final sKey = _normalizeParticipantKey(sId.isNotEmpty ? sId : sName);
               final sNameKey = _normalizeParticipantKey(sName);
@@ -1742,11 +1767,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 final itemKey = _normalizeParticipantKey(p.id);
                 final itemNameKey = _normalizeParticipantKey(p.name);
                 if (itemKey == sKey || itemNameKey == sNameKey || itemKey == sNameKey || itemNameKey == sKey) {
-                  p.isCameraOn = camOn;
+                  if (p.isCameraOn != camOn) {
+                    p.isCameraOn = camOn;
+                    needsRebuild = true;
+                  }
                 }
               }
             }
-          });
+            if (needsRebuild) {
+              setState(() {});
+            }
+          }
           break;
 
         case 'mushaf_scroll':
@@ -5255,9 +5286,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // LIVEKIT VIDEO TRACK RENDERER (FULL SFU STREAM TATAP MUKA LIVE)
   // ============================================================================
   Widget _buildVideoTrackView(VideoTrack track, {bool isMirror = false}) {
+    // Gunakan key stabil: jika SID tersedia gunakan itu, jika tidak gunakan
+    // key statis berbasis peran agar widget tidak dihancurkan & dibuat ulang
+    // saat SID berubah di web (yang menyebabkan flicker).
+    final stableKey = (track.sid != null && track.sid!.isNotEmpty)
+        ? 'cam_${track.sid}'
+        : 'cam_livekit_video_${isMirror ? "local" : "remote"}';
     Widget videoWidget = VideoTrackRenderer(
       track,
-      key: ValueKey('cam_${track.sid ?? track.hashCode}'),
+      key: ValueKey(stableKey),
       fit: VideoViewFit.contain,
     );
 
