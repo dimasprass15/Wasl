@@ -1456,9 +1456,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   }
 
   Widget _buildPdfViewerStage(BuildContext context) {
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final bottomOffset = isLandscape ? 68.0 : (widget.isGuru ? 126.0 : 88.0);
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: InteractivePdfViewer(
+        bottomOffset: bottomOffset,
         pdfList: _sessionPdfs,
         activePdf: _activePdf,
         isTeacher: widget.isGuru,
@@ -3741,12 +3745,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 bottom: (MediaQuery.of(context).orientation == Orientation.landscape &&
                         MediaQuery.of(context).size.height < 560)
                     ? 8
-                    : 20,
+                    : 16,
                 left: 0,
                 right: 0,
                 child: ResponsiveContentContainer(
-                  maxContentWidth: 560,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  maxContentWidth: 620,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   child: _buildCallControls(context),
                 ),
               ),
@@ -3775,6 +3779,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // ============================================================================
   Widget _buildTopHeader(BuildContext context) {
     final isHalaqoh = widget.classType == 'halaqoh';
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isCompact = screenWidth < 400;
 
     return Center(
       child: ClipRRect(
@@ -3782,9 +3788,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 10 : 14,
+              vertical: isCompact ? 6 : 8,
+            ),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F172A).withValues(alpha: 0.85),
+              color: const Color(0xFF0F172A).withValues(alpha: 0.88),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.16),
@@ -3798,99 +3807,129 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ],
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: AppColors.liveIndicator,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.liveIndicator.withValues(alpha: 0.6),
-                        blurRadius: 6,
-                        spreadRadius: 1,
-                      ),
-                    ],
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: AppColors.liveIndicator,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.liveIndicator.withValues(alpha: 0.6),
+                          blurRadius: 6,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                ValueListenableBuilder<int>(
-                  valueListenable: _sessionSecondsNotifier,
-                  builder: (context, seconds, _) {
-                    return Text(
-                      'LIVE ${_formatDuration(seconds)}',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        letterSpacing: 0.5,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  width: 1,
-                  height: 13,
-                  color: Colors.white24,
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isHalaqoh
-                        ? AppColors.brandGold.withValues(alpha: 0.18)
-                        : AppColors.brandMint.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
+                  const SizedBox(width: 7),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _sessionSecondsNotifier,
+                    builder: (context, seconds, _) {
+                      return Text(
+                        'LIVE ${_formatDuration(seconds)}',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: isCompact ? 12 : 13,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 0.5,
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 1,
+                    height: 12,
+                    color: Colors.white24,
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
                       color: isHalaqoh
-                          ? AppColors.brandGold.withValues(alpha: 0.35)
-                          : AppColors.brandMint.withValues(alpha: 0.35),
+                          ? AppColors.brandGold.withValues(alpha: 0.18)
+                          : AppColors.brandMint.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: isHalaqoh
+                            ? AppColors.brandGold.withValues(alpha: 0.35)
+                            : AppColors.brandMint.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      isCompact
+                          ? (isHalaqoh ? 'Halaqoh' : 'Private')
+                          : (isHalaqoh ? 'Halaqoh (Maks 10)' : 'Private (Maks 1)'),
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: isHalaqoh ? AppColors.brandGold : AppColors.brandMint,
+                      ),
                     ),
                   ),
-                  child: Text(
-                    isHalaqoh ? 'Halaqoh (Maks 10)' : 'Private (Maks 1)',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isHalaqoh ? AppColors.brandGold : AppColors.brandMint,
-                    ),
-                  ),
-                ),
 
-                // Button / Badge for Halaqoh:
-                if (isHalaqoh) ...[
-                  if (widget.isGuru) ...[
-                    const SizedBox(width: 8),
-                    InkWell(
-                      onTap: _showHalaqohRosterSheet,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
+                  // Button / Badge for Halaqoh:
+                  if (isHalaqoh) ...[
+                    if (widget.isGuru) ...[
+                      const SizedBox(width: 7),
+                      InkWell(
+                        onTap: _showHalaqohRosterSheet,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFD97706).withValues(alpha: 0.4),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.groups_rounded, size: 13, color: Colors.black),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${_halaqohRoster.length} Santri',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ] else if (_isSpotlightedByTeacher) ...[
+                      const SizedBox(width: 7),
+                      Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
-                          ),
+                          color: AppColors.brandGold,
                           borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFD97706).withValues(alpha: 0.4),
-                              blurRadius: 6,
-                            ),
-                          ],
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.groups_rounded, size: 13, color: Colors.black),
+                            const Icon(Icons.stars_rounded, size: 13, color: Colors.black),
                             const SizedBox(width: 4),
                             Text(
-                              '${_halaqohRoster.length} Santri',
+                              'Giliran Anda',
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
                                 color: Colors.black,
                               ),
@@ -3898,74 +3937,50 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                           ],
                         ),
                       ),
-                    ),
-                  ] else if (_isSpotlightedByTeacher) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.brandGold,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.stars_rounded, size: 13, color: Colors.black),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Giliran Anda',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.black,
+                    ],
+                  ],
+
+                  // Tombol Bagikan Link / Undang untuk Ustadz
+                  if (widget.isGuru) ...[
+                    const SizedBox(width: 7),
+                    InkWell(
+                      onTap: () {
+                        ShareClassModal.show(
+                          context,
+                          orgId: _effectiveOrgId,
+                          orgName: widget.orgName,
+                          teacherName: widget.guruName,
+                          classType: _effectiveClassType,
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white24, width: 0.9),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.share_rounded, size: 12.5, color: Colors.white70),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Undang',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white70,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ],
-
-                // Tombol Bagikan Link / Undang untuk Ustadz
-                if (widget.isGuru) ...[
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      ShareClassModal.show(
-                        context,
-                        orgId: _effectiveOrgId,
-                        orgName: widget.orgName,
-                        teacherName: widget.guruName,
-                        classType: _effectiveClassType,
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white24, width: 0.9),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.share_rounded, size: 12.5, color: Colors.white70),
-                          const SizedBox(width: 4.5),
-                          Text(
-                            'Undang',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -4407,13 +4422,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         color: const Color(0xFF0F172A),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: borderColor.withValues(alpha: 0.55),
-          width: 1.5,
+          color: isMicActive
+              ? borderColor.withValues(alpha: 0.85)
+              : borderColor.withValues(alpha: 0.45),
+          width: isMicActive ? 1.8 : 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
-            blurRadius: 14,
+            color: isMicActive
+                ? borderColor.withValues(alpha: 0.22)
+                : Colors.black.withValues(alpha: 0.45),
+            blurRadius: isMicActive ? 16 : 12,
             offset: const Offset(0, 4),
           ),
         ],
@@ -4797,7 +4816,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             // 3. Floating Annotation Toolbar untuk Guru (Terletak Rapi di Pojok Kanan Bawah agar Tidak Menutupi Teks Quran)
             if (widget.isGuru)
               Positioned(
-                bottom: context.responsiveValue<double>(mobile: 94, tablet: 98),
+                bottom: (isLandscape && MediaQuery.of(context).size.height < 560)
+                    ? 58
+                    : (constraints.maxWidth < 520 ? 128 : 88),
                 right: 14,
                 child: AnnotationToolbar(
                   activeTool: _activeAnnotationTool,
@@ -4828,7 +4849,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 (_drawingStrokes.isNotEmpty ||
                     _canvasMode == TalaqqiCanvasMode.whiteboard))
               Positioned(
-                bottom: context.responsiveValue<double>(mobile: 94, tablet: 98),
+                bottom: (isLandscape && MediaQuery.of(context).size.height < 560)
+                    ? 58
+                    : 84,
                 right: 14,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
@@ -5018,7 +5041,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               child: SizedBox(
-                height: 125,
+                height: 112,
                 child: (widget.classType == 'halaqoh')
                     ? (_spotlightedStudentId == null && _spotlightedStudentName == null)
                         ? _buildParticipantCard(
@@ -5473,11 +5496,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           physics: widget.isGuru
               ? const BouncingScrollPhysics()
               : const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(
+          padding: EdgeInsets.only(
             left: 12,
             right: 12,
             top: 10,
-            bottom: 92, // Spacing for bottom control dock
+            bottom: (MediaQuery.of(context).orientation == Orientation.landscape)
+                ? 68
+                : (widget.isGuru ? 128 : 96), // Dynamic spacing for bottom control dock
           ),
           itemCount: _currentVerses.length,
           itemBuilder: (context, index) {
@@ -5646,16 +5671,29 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // ============================================================================
   // BOTTOM CALL CONTROL DOCK (PREMIUM UNIFORM EQUAL-SIZED BUTTONS)
   // ============================================================================
+  // ============================================================================
+  // BOTTOM CALL CONTROL DOCK (RESPONSIVE, ERGONOMIC & HIGH-VISIBILITY)
+  // ============================================================================
   Widget _buildCallControls(BuildContext context) {
+    final orientation = MediaQuery.of(context).orientation;
+    final isLandscape = orientation == Orientation.landscape;
+    final screenWidth = MediaQuery.of(context).size.width;
+    final screenHeight = MediaQuery.of(context).size.height;
+    final isCompactLandscape = isLandscape && screenHeight < 560;
+    final isNarrowMobile = !isLandscape && screenWidth < 520;
+
     return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(22),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompactLandscape ? 8 : 10,
+            vertical: isCompactLandscape ? 6 : 8,
+          ),
           decoration: BoxDecoration(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.90),
-            borderRadius: BorderRadius.circular(24),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(
               color: Colors.white.withValues(alpha: 0.18),
               width: 1.2,
@@ -5668,169 +5706,375 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               ),
             ],
           ),
-          child: Row(
-            children: [
-              // 1. Mic (Equal Width)
-              Expanded(
-                child: _buildUniformControlButton(
-                  icon: _isMicOn ? Icons.mic_rounded : Icons.mic_off_rounded,
-                  label: _isMicOn ? 'Mic On' : 'Mic Off',
-                  isActive: _isMicOn,
-                  activeColor: AppColors.brandMint,
-                  activeGradient: const LinearGradient(
-                    colors: [Color(0xFF0D9488), Color(0xFF14B8A6)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                  onTap: _toggleMic,
-                ),
-              ),
-              const SizedBox(width: 8),
-
-              // 2. Camera (Equal Width - Disembunyikan untuk Santri Penyimak di Mode Halaqoh)
-              if (widget.isGuru || widget.classType != 'halaqoh' || _isSpotlightedByTeacher) ...[
-                Expanded(
-                  child: _buildUniformControlButton(
-                    icon: _isCameraLoading
-                        ? Icons.hourglass_top_rounded
-                        : (_isCameraOn
-                            ? Icons.videocam_rounded
-                            : Icons.videocam_off_rounded),
-                    label: _isCameraLoading
-                        ? 'Buka...'
-                        : (_isCameraOn ? 'Kamera' : 'Kamera'),
-                    isActive: _isCameraOn,
-                    activeColor: AppColors.brandTeal,
-                    activeGradient: const LinearGradient(
-                      colors: [Color(0xFF2563EB), Color(0xFF38BDF8)],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                    ),
-                    onTap: _toggleCamera,
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-
-              // 3. Tombol Mushaf & Papan Tulis (Guru) / Tanya (Santri)
-              if (widget.isGuru) ...[
-                Expanded(
-                  child: _buildUniformControlButton(
-                    icon: Icons.menu_book_rounded,
-                    label: 'Mushaf',
-                    isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
-                    activeColor: AppColors.brandGold,
-                    activeGradient: const LinearGradient(
-                      colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                    ),
-                    onTap: () {
-                      _onUserInteracted();
-                      _openMushafSelector();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: _buildUniformControlButton(
-                    icon: Icons.draw_rounded,
-                    label: 'Papan Tulis',
-                    isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
-                    activeColor: AppColors.brandTeal,
-                    activeGradient: const LinearGradient(
-                      colors: [Color(0xFF0D9488), Color(0xFF14B8A6)],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                    ),
-                    onTap: () {
-                      _onUserInteracted();
-                      if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard) {
-                        _closeMushafOrWhiteboard();
-                      } else {
-                        setState(() => _isDrawingActive = true);
-                        _setCanvasMode(TalaqqiCanvasMode.whiteboard);
-                      }
-                    },
-                  ),
-                ),
-
-                if (_sessionPdfs.isNotEmpty) ...[
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: _buildUniformControlButton(
-                      icon: Icons.picture_as_pdf_rounded,
-                      label: _sessionPdfs.length > 1 ? 'Kitab (2)' : 'Kitab PDF',
-                      isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf,
-                      activeColor: const Color(0xFF38BDF8),
-                      activeGradient: const LinearGradient(
-                        colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
+          child: (widget.isGuru && isNarrowMobile)
+              // Mode Guru di HP Portrait: 2-Tier Modular Dock (Alat Ajar + Media Call)
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Tier 1: Selector Media Belajar (Mushaf, Papan Tulis, Kitab PDF)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                      margin: const EdgeInsets.only(bottom: 7),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          width: 1.0,
+                        ),
                       ),
-                      onTap: _togglePdfMode,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _buildCanvasToolPill(
+                              icon: Icons.menu_book_rounded,
+                              label: 'Mushaf',
+                              isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+                              activeColor: AppColors.brandGold,
+                              onTap: () {
+                                _onUserInteracted();
+                                _openMushafSelector();
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: _buildCanvasToolPill(
+                              icon: Icons.draw_rounded,
+                              label: 'Papan Tulis',
+                              isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+                              activeColor: AppColors.brandTeal,
+                              onTap: () {
+                                _onUserInteracted();
+                                if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard) {
+                                  _closeMushafOrWhiteboard();
+                                } else {
+                                  setState(() => _isDrawingActive = true);
+                                  _setCanvasMode(TalaqqiCanvasMode.whiteboard);
+                                }
+                              },
+                            ),
+                          ),
+                          if (_sessionPdfs.isNotEmpty) ...[
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: _buildCanvasToolPill(
+                                icon: Icons.picture_as_pdf_rounded,
+                                label: _sessionPdfs.length > 1 ? 'Kitab (${_sessionPdfs.length})' : 'Kitab PDF',
+                                isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf,
+                                activeColor: const Color(0xFF38BDF8),
+                                onTap: _togglePdfMode,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
 
-              ] else ...[
-                Expanded(
-                  child: _buildUniformControlButton(
-                    icon: Icons.front_hand_rounded,
-                    label: _isHandRaised ? 'Turunkan' : 'Tanya/Ulang',
-                    isActive: _isHandRaised,
-                    activeColor: AppColors.brandGold,
-                    activeGradient: const LinearGradient(
-                      colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
+                    // Tier 2: Kontrol Utama (Mic, Kamera, Speaker, Selesai)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildUniformControlButton(
+                            icon: _isMicOn ? Icons.mic_rounded : Icons.mic_off_rounded,
+                            label: _isMicOn ? 'Mic On' : 'Mic Off',
+                            isActive: _isMicOn,
+                            activeColor: AppColors.brandMint,
+                            activeGradient: const LinearGradient(
+                              colors: [Color(0xFF0D9488), Color(0xFF14B8A6)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                            onTap: _toggleMic,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _buildUniformControlButton(
+                            icon: _isCameraLoading
+                                ? Icons.hourglass_top_rounded
+                                : (_isCameraOn ? Icons.videocam_rounded : Icons.videocam_off_rounded),
+                            label: _isCameraLoading
+                                ? 'Buka...'
+                                : (_isCameraOn ? 'Kamera' : 'Kamera'),
+                            isActive: _isCameraOn,
+                            activeColor: AppColors.brandTeal,
+                            activeGradient: const LinearGradient(
+                              colors: [Color(0xFF2563EB), Color(0xFF38BDF8)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                            onTap: _toggleCamera,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _buildUniformControlButton(
+                            icon: _isSpeakerOn ? Icons.volume_up_rounded : Icons.headphones_rounded,
+                            label: _isSpeakerOn ? 'Speaker' : 'Headset',
+                            isActive: true,
+                            activeColor: _isSpeakerOn ? AppColors.brandGold : AppColors.brandMint,
+                            activeGradient: _isSpeakerOn
+                                ? const LinearGradient(
+                                    colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  )
+                                : const LinearGradient(
+                                    colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  ),
+                            onTap: _toggleSpeaker,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Container(width: 1, height: 26, color: Colors.white24),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: _buildUniformControlButton(
+                            icon: Icons.call_end_rounded,
+                            label: 'Selesai',
+                            isActive: true,
+                            activeColor: const Color(0xFFE11D48),
+                            activeGradient: const LinearGradient(
+                              colors: [Color(0xFFE11D48), Color(0xFFBE123C)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                            onTap: _confirmEndCall,
+                          ),
+                        ),
+                      ],
                     ),
-                    onTap: _toggleHandRaise,
-                  ),
-                ),
-              ],
-              const SizedBox(width: 5),
-
-              // 5. Speaker / Headset Output (Equal Width)
-              Expanded(
-                child: _buildUniformControlButton(
-                  icon: _isSpeakerOn
-                      ? Icons.volume_up_rounded
-                      : Icons.headphones_rounded,
-                  label: _isSpeakerOn ? 'Speaker' : 'Headset',
-                  isActive: true,
-                  activeColor: _isSpeakerOn
-                      ? AppColors.brandGold
-                      : AppColors.brandMint,
-                  activeGradient: _isSpeakerOn
-                      ? const LinearGradient(
-                          colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                        )
-                      : const LinearGradient(
-                          colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
+                  ],
+                )
+              // Mode Single-Row (Landscape, Tablet, Desktop, & Santri)
+              : Row(
+                  children: [
+                    // 1. Mic
+                    Expanded(
+                      child: _buildUniformControlButton(
+                        icon: _isMicOn ? Icons.mic_rounded : Icons.mic_off_rounded,
+                        label: _isMicOn ? 'Mic On' : 'Mic Off',
+                        isActive: _isMicOn,
+                        activeColor: AppColors.brandMint,
+                        activeGradient: const LinearGradient(
+                          colors: [Color(0xFF0D9488), Color(0xFF14B8A6)],
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                         ),
-                  onTap: _toggleSpeaker,
+                        onTap: _toggleMic,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+
+                    // 2. Camera
+                    if (widget.isGuru || widget.classType != 'halaqoh' || _isSpotlightedByTeacher) ...[
+                      Expanded(
+                        child: _buildUniformControlButton(
+                          icon: _isCameraLoading
+                              ? Icons.hourglass_top_rounded
+                              : (_isCameraOn ? Icons.videocam_rounded : Icons.videocam_off_rounded),
+                          label: _isCameraLoading
+                              ? 'Buka...'
+                              : (_isCameraOn ? 'Kamera' : 'Kamera'),
+                          isActive: _isCameraOn,
+                          activeColor: AppColors.brandTeal,
+                          activeGradient: const LinearGradient(
+                            colors: [Color(0xFF2563EB), Color(0xFF38BDF8)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                          onTap: _toggleCamera,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+
+                    // 3. Tombol Guru (Mushaf, Whiteboard, Kitab)
+                    if (widget.isGuru) ...[
+                      Expanded(
+                        child: _buildUniformControlButton(
+                          icon: Icons.menu_book_rounded,
+                          label: 'Mushaf',
+                          isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+                          activeColor: AppColors.brandGold,
+                          activeGradient: const LinearGradient(
+                            colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                          onTap: () {
+                            _onUserInteracted();
+                            _openMushafSelector();
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Expanded(
+                        child: _buildUniformControlButton(
+                          icon: Icons.draw_rounded,
+                          label: isCompactLandscape ? 'Papan' : 'Papan Tulis',
+                          isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+                          activeColor: AppColors.brandTeal,
+                          activeGradient: const LinearGradient(
+                            colors: [Color(0xFF0D9488), Color(0xFF14B8A6)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                          onTap: () {
+                            _onUserInteracted();
+                            if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard) {
+                              _closeMushafOrWhiteboard();
+                            } else {
+                              setState(() => _isDrawingActive = true);
+                              _setCanvasMode(TalaqqiCanvasMode.whiteboard);
+                            }
+                          },
+                        ),
+                      ),
+                      if (_sessionPdfs.isNotEmpty) ...[
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: _buildUniformControlButton(
+                            icon: Icons.picture_as_pdf_rounded,
+                            label: _sessionPdfs.length > 1
+                                ? 'Kitab (${_sessionPdfs.length})'
+                                : (isCompactLandscape ? 'Kitab' : 'Kitab PDF'),
+                            isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf,
+                            activeColor: const Color(0xFF38BDF8),
+                            activeGradient: const LinearGradient(
+                              colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                            ),
+                            onTap: _togglePdfMode,
+                          ),
+                        ),
+                      ],
+                    ] else ...[
+                      // 4. Tombol Santri (Tanya / Ulang)
+                      Expanded(
+                        child: _buildUniformControlButton(
+                          icon: Icons.front_hand_rounded,
+                          label: _isHandRaised ? 'Turunkan' : 'Tanya/Ulang',
+                          isActive: _isHandRaised,
+                          activeColor: AppColors.brandGold,
+                          activeGradient: const LinearGradient(
+                            colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                          onTap: _toggleHandRaise,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 5),
+
+                    // 5. Speaker / Headset
+                    Expanded(
+                      child: _buildUniformControlButton(
+                        icon: _isSpeakerOn ? Icons.volume_up_rounded : Icons.headphones_rounded,
+                        label: _isSpeakerOn ? 'Speaker' : 'Headset',
+                        isActive: true,
+                        activeColor: _isSpeakerOn ? AppColors.brandGold : AppColors.brandMint,
+                        activeGradient: _isSpeakerOn
+                            ? const LinearGradient(
+                                colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                              )
+                            : const LinearGradient(
+                                colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                              ),
+                        onTap: _toggleSpeaker,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Container(width: 1, height: 26, color: Colors.white24),
+                    const SizedBox(width: 7),
+
+                    // 6. End Call Button
+                    Expanded(
+                      child: _buildUniformControlButton(
+                        icon: Icons.call_end_rounded,
+                        label: 'Selesai',
+                        isActive: true,
+                        activeColor: const Color(0xFFE11D48),
+                        activeGradient: const LinearGradient(
+                          colors: [Color(0xFFE11D48), Color(0xFFBE123C)],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                        onTap: _confirmEndCall,
+                      ),
+                    ),
+                  ],
                 ),
+        ),
+      ),
+    );
+  }
+
+  /// Pill Khusus untuk Pengganti Mode Kanvas (Mushaf, Whiteboard, PDF) pada Dock 2-Tier
+  Widget _buildCanvasToolPill({
+    required IconData icon,
+    required String label,
+    required bool isActive,
+    required Color activeColor,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            color: isActive
+                ? activeColor.withValues(alpha: 0.22)
+                : Colors.white.withValues(alpha: 0.04),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isActive
+                  ? activeColor.withValues(alpha: 0.6)
+                  : Colors.white.withValues(alpha: 0.08),
+              width: 1.1,
+            ),
+            boxShadow: isActive
+                ? [
+                    BoxShadow(
+                      color: activeColor.withValues(alpha: 0.25),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 15,
+                color: isActive ? activeColor : Colors.white70,
               ),
               const SizedBox(width: 5),
-
-              // 6. End Call Button (Exact Same Width & Height as the rest!)
-              Expanded(
-                child: _buildUniformControlButton(
-                  icon: Icons.call_end_rounded,
-                  label: 'Selesai',
-                  isActive: true,
-                  activeColor: const Color(0xFFE11D48),
-                  activeGradient: const LinearGradient(
-                    colors: [Color(0xFFE11D48), Color(0xFFBE123C)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 10.5,
+                      fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
+                      color: isActive ? Colors.white : Colors.white70,
+                    ),
                   ),
-                  onTap: _confirmEndCall,
                 ),
               ),
             ],
@@ -5847,18 +6091,19 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     required Color activeColor,
     LinearGradient? activeGradient,
     required VoidCallback onTap,
+    double? height,
   }) {
     final isCompactLandscape = MediaQuery.of(context).orientation == Orientation.landscape &&
         MediaQuery.of(context).size.height < 560;
-    final buttonHeight = isCompactLandscape ? 46.0 : 58.0;
-    final iconSize = isCompactLandscape ? 18.0 : 21.0;
+    final buttonHeight = height ?? (isCompactLandscape ? 44.0 : 52.0);
+    final iconSize = isCompactLandscape ? 17.0 : 20.0;
     final fontSize = isCompactLandscape ? 9.0 : 10.0;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(15),
         child: Container(
           height: buttonHeight,
           decoration: BoxDecoration(
@@ -5866,7 +6111,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             color: isActive
                 ? null
                 : Colors.white.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(15),
             border: Border.all(
               color: isActive
                   ? activeColor.withValues(alpha: 0.45)
@@ -5892,6 +6137,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 size: iconSize,
                 color: isActive ? Colors.white : Colors.white70,
               ),
+              const SizedBox(height: 2),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 child: FittedBox(

@@ -18,6 +18,7 @@ class InteractivePdfViewer extends StatefulWidget {
   final double strokeWidth;
   final bool isDrawingActive;
   final ValueNotifier<int>? canvasUpdateNotifier;
+  final double? bottomOffset;
 
   // Callback dari Ustadz
   final ValueChanged<SessionPdfItem>? onPdfSwitched;
@@ -44,6 +45,7 @@ class InteractivePdfViewer extends StatefulWidget {
     this.strokeWidth = 3.5,
     this.isDrawingActive = true,
     this.canvasUpdateNotifier,
+    this.bottomOffset,
     this.onPdfSwitched,
     this.onSyncStateChanged,
     this.onStrokeStart,
@@ -392,7 +394,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           // 4. Bottom Control Bar (Khusus Ustadz)
           if (widget.isTeacher)
             Positioned(
-              bottom: 16,
+              bottom: widget.bottomOffset ??
+                  (MediaQuery.of(context).orientation == Orientation.landscape ? 68.0 : 100.0),
               left: 0,
               right: 0,
               child: Center(
