@@ -912,9 +912,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             _isMushafOpen = true;
             _canvasMode = TalaqqiCanvasMode.whiteboard;
           });
-        } else if (isMushaf == true || active['canvas_mode'] == 'mushaf') {
+        } else if (isMushaf == true) {
           setState(() {
             _isMushafOpen = true;
+            _canvasMode = TalaqqiCanvasMode.mushaf;
+          });
+        } else {
+          setState(() {
+            _isMushafOpen = false;
             _canvasMode = TalaqqiCanvasMode.mushaf;
           });
         }
@@ -995,7 +1000,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               });
             }
 
-            if (data['canvas_mode'] == 'pdf') {
+            if (data['canvas_mode'] == 'pdf' || (data['active_pdf_url'] != null && data['active_pdf_url'].toString().isNotEmpty)) {
               _applyPdfSync(data);
             } else if (data['is_whiteboard'] == true || data['canvas_mode'] == 'whiteboard') {
               if (!_isMushafOpen || _canvasMode != TalaqqiCanvasMode.whiteboard) {
@@ -1004,12 +1009,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   _canvasMode = TalaqqiCanvasMode.whiteboard;
                 });
               }
-            } else if (data['is_mushaf_open'] == true || data['canvas_mode'] == 'mushaf') {
+            } else if (data['is_mushaf_open'] == true) {
               _applyMushafSync(data);
-            } else if (data['is_mushaf_open'] == false &&
-                       data['is_whiteboard'] == false &&
-                       data['canvas_mode'] != 'pdf') {
-              if (_isMushafOpen) {
+            } else if (data['is_mushaf_open'] == false) {
+              if (_isMushafOpen && _canvasMode != TalaqqiCanvasMode.pdf) {
                 setState(() {
                   _isMushafOpen = false;
                   _canvasMode = TalaqqiCanvasMode.mushaf;
