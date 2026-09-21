@@ -895,7 +895,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         final surahNum = (active['current_surah_number'] != null
             ? int.tryParse(active['current_surah_number'].toString())
             : null);
-        final isMushaf = active['is_mushaf_open'] as bool?;
         final fontMult = (active['font_multiplier'] as num?)?.toDouble();
 
         if (fontMult != null && fontMult >= 0.8 && fontMult <= 1.8) {
@@ -912,12 +911,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             _isMushafOpen = true;
             _canvasMode = TalaqqiCanvasMode.whiteboard;
           });
-        } else if (isMushaf == true) {
-          setState(() {
-            _isMushafOpen = true;
-            _canvasMode = TalaqqiCanvasMode.mushaf;
-          });
         } else {
+          // PENTING: Untuk Santri, JANGAN pernah buka Mushaf dari fetchActiveSession!
+          // Data DB bisa STALE dari sesi sebelumnya di mana is_mushaf_open masih true.
+          // Ini menyebabkan flicker "sekelabat" Mushaf muncul sebelum heartbeat Guru 
+          // mengoreksinya. Santri hanya boleh membuka Mushaf dari event REALTIME 
+          // (heartbeat session_update / mushaf_sync / LiveKit data channel).
           setState(() {
             _isMushafOpen = false;
             _canvasMode = TalaqqiCanvasMode.mushaf;
