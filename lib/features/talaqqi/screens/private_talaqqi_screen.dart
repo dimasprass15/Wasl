@@ -3579,7 +3579,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                     ),
                   ),
                   child: Text(
-                    isHalaqoh ? 'Halaqoh (Maks 10)' : 'Privat 1-on-1',
+                    isHalaqoh ? 'Halaqoh (Maks 10)' : 'Private (Maks 1)',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,

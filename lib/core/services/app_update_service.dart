@@ -97,12 +97,24 @@ class AppUpdateService {
       final cachedVersion = prefs.getString(_keyCachedVersion);
 
       if (cachedVersion == null) {
-        // Pembukaan pertama kali pada instalasi baru: simpan versi tanpa menampilkan notifikasi pembaruan
+        // Pembukaan pertama kali atau setelah pembersihan cache: tampilkan info build saat ini
+        final now = DateTime.now();
         await prefs.setString(_keyCachedVersion, versionIdentifier);
-        return null;
+        await prefs.setBool(_keyPendingNotice, true);
+        await prefs.setString(_keyLastUpdateTime, now.toIso8601String());
+        await prefs.setString(_keyLastUpdateVersion, versionIdentifier);
+
+        return AppUpdateInfo(
+          version: currentVersion,
+          buildNumber: buildNumber,
+          updateTime: now,
+          dayName: formatIndoDay(now),
+          formattedDate: formatIndoDate(now),
+          formattedTime: formatIndoTime(now),
+        );
       }
 
-      // Deteksi jika versi berbeda (Aplikasi baru saja diperbarui)
+      // Deteksi jika versi berbeda (Aplikasi baru saja diperbarui ke build baru)
       if (cachedVersion != versionIdentifier) {
         final now = DateTime.now();
         await prefs.setString(_keyCachedVersion, versionIdentifier);

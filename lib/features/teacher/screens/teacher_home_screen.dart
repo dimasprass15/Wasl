@@ -976,7 +976,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                                     const Icon(Icons.person_rounded, color: Colors.white, size: 18),
                                   const SizedBox(width: 8),
                                   Text(
-                                    'Privat 1-on-1 (Maks 1)',
+                                    'Private (Maks 1)',
                                     style: GoogleFonts.plusJakartaSans(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w700,
