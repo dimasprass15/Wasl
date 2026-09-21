@@ -608,6 +608,57 @@
           }, 1800);
         }
       });
+
+      // =========================================================================
+      // PWA AUTO-UPDATE DETECTOR & SERVICE WORKER LIFECYCLE
+      // =========================================================================
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then(function (reg) {
+          // Paksa browser memeriksa pembaruan service worker setiap kali PWA dibuka
+          reg.update().catch(function () {});
+
+          reg.addEventListener('updatefound', function () {
+            var newWorker = reg.installing;
+            if (newWorker) {
+              newWorker.addEventListener('statechange', function () {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  console.log('[Wasl PWA] Versi baru terdeteksi di latar belakang!');
+                  try {
+                    localStorage.setItem('wasl_pwa_pending_update_notice', 'true');
+                    localStorage.setItem('wasl_pwa_last_updated_time', new Date().toISOString());
+                  } catch (e) {}
+                }
+              });
+            }
+          });
+        });
+
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          console.log('[Wasl PWA] Service Worker controller beralih ke versi terbaru.');
+          try {
+            localStorage.setItem('wasl_pwa_pending_update_notice', 'true');
+            localStorage.setItem('wasl_pwa_last_updated_time', new Date().toISOString());
+          } catch (e) {}
+        });
+      }
+
+      // Deteksi perubahan version.json secara otomatis
+      fetch('version.json?_t=' + Date.now())
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          var currentVer = (data.version || '1.0.0') + '+' + (data.build_number || '1');
+          var lastVer = localStorage.getItem('wasl_app_installed_version');
+          if (lastVer && lastVer !== currentVer) {
+            console.log('[Wasl PWA] Update terdeteksi: ' + lastVer + ' -> ' + currentVer);
+            localStorage.setItem('wasl_app_installed_version', currentVer);
+            localStorage.setItem('wasl_pwa_pending_update_notice', 'true');
+            localStorage.setItem('wasl_pwa_last_updated_time', new Date().toISOString());
+            localStorage.setItem('wasl_pwa_last_updated_version', currentVer);
+          } else if (!lastVer) {
+            localStorage.setItem('wasl_app_installed_version', currentVer);
+          }
+        })
+        .catch(function () {});
     })();
   </script>
 
