@@ -5,6 +5,11 @@ import '../models/annotation_model.dart';
 /// Kanvas Gambar Interaktif & Multi-Device Precision Painter
 /// Mengonversi titik sentuh menjadi koordinat ter-normalisasi (0.0 - 1.0)
 /// dan merender goresan serta laser pointer secara konsisten di semua ukuran layar.
+///
+/// [referenceSize] — Ukuran referensi untuk normalisasi koordinat lintas device.
+/// Jika null, normalisasi menggunakan ukuran kanvas aktual (default, untuk Mushaf & Whiteboard).
+/// Untuk mode PDF, referenceSize = ukuran halaman PDF terscale agar koordinat
+/// relatif terhadap halaman, BUKAN viewport — sehingga presisi lintas HP ↔ Laptop konsisten.
 class InteractiveDrawingCanvas extends StatelessWidget {
   final List<DrawingStroke> strokes;
   final DrawingStroke? currentStroke;
@@ -14,6 +19,7 @@ class InteractiveDrawingCanvas extends StatelessWidget {
   final Color selectedColor;
   final double strokeWidth;
   final bool isVisible;
+  final Size? referenceSize;
   final int? ayahNumber;
   final int? surahNumber;
   final int? pageNumber;
@@ -35,6 +41,7 @@ class InteractiveDrawingCanvas extends StatelessWidget {
     this.currentTool = AnnotationToolType.pen,
     this.selectedColor = const Color(0xFFF59E0B),
     this.strokeWidth = 3.5,
+    this.referenceSize,
     this.ayahNumber,
     this.surahNumber,
     this.pageNumber,
@@ -50,7 +57,11 @@ class InteractiveDrawingCanvas extends StatelessWidget {
   void _handlePanStart(DragStartDetails details, BuildContext context, Size size) {
     if (!isInteractive || size.width <= 0 || size.height <= 0) return;
 
-    final normPoint = NormalizedPoint.fromOffset(details.localPosition, size);
+    // referenceSize menjamin koordinat normalisasi konsisten lintas device
+    // HP (400×800) dan Laptop (1200×700) menghasilkan titik yang sama relatif
+    // terhadap konten (halaman PDF), bukan relatif viewport masing-masing device
+    final effectiveSize = referenceSize ?? size;
+    final normPoint = NormalizedPoint.fromOffset(details.localPosition, effectiveSize);
 
     if (currentTool == AnnotationToolType.eraser) {
       _checkAndErase(normPoint, size);
@@ -94,7 +105,8 @@ class InteractiveDrawingCanvas extends StatelessWidget {
   void _handlePanUpdate(DragUpdateDetails details, BuildContext context, Size size) {
     if (!isInteractive || size.width <= 0 || size.height <= 0) return;
 
-    final normPoint = NormalizedPoint.fromOffset(details.localPosition, size);
+    final effectiveSize = referenceSize ?? size;
+    final normPoint = NormalizedPoint.fromOffset(details.localPosition, effectiveSize);
 
     if (currentTool == AnnotationToolType.eraser) {
       _checkAndErase(normPoint, size);
@@ -119,10 +131,11 @@ class InteractiveDrawingCanvas extends StatelessWidget {
 
     if (currentStroke != null) {
       // Hanya tambahkan jika jarak titik cukup untuk efisiensi stream
+      // Gunakan effectiveSize untuk konversi delta agar konsisten dengan referensi normalisasi
       final lastPoint = currentStroke!.points.isNotEmpty ? currentStroke!.points.last : null;
       if (lastPoint != null) {
-        final dx = (normPoint.nx - lastPoint.nx) * size.width;
-        final dy = (normPoint.ny - lastPoint.ny) * size.height;
+        final dx = (normPoint.nx - lastPoint.nx) * effectiveSize.width;
+        final dy = (normPoint.ny - lastPoint.ny) * effectiveSize.height;
         if ((dx * dx + dy * dy) < 4.0) {
           // Lewatkan titik mikro yang terlalu rapat untuk menghemat bandwidth realtime
           return;
@@ -151,10 +164,12 @@ class InteractiveDrawingCanvas extends StatelessWidget {
   void _checkAndErase(NormalizedPoint point, Size size) {
     if (onStrokeErased == null || strokes.isEmpty) return;
 
-    // Radius hapus relatif terhadap kanvas
+    // Radius hapus relatif terhadap referensi normalisasi (bukan viewport)
+    // agar presisi hapus konsisten lintas device
+    final effectiveSize = referenceSize ?? size;
     const eraseRadiusPx = 22.0;
-    final normRadiusX = eraseRadiusPx / size.width;
-    final normRadiusY = eraseRadiusPx / size.height;
+    final normRadiusX = eraseRadiusPx / effectiveSize.width;
+    final normRadiusY = eraseRadiusPx / effectiveSize.height;
 
     for (final stroke in strokes) {
       for (final p in stroke.points) {
@@ -187,6 +202,7 @@ class InteractiveDrawingCanvas extends StatelessWidget {
                   strokes: strokes,
                   currentStroke: null,
                   laserData: laserData,
+                  referenceSize: referenceSize,
                 ),
               ),
             ),
@@ -205,6 +221,7 @@ class InteractiveDrawingCanvas extends StatelessWidget {
                 strokes: strokes,
                 currentStroke: currentStroke,
                 laserData: laserData,
+                referenceSize: referenceSize,
               ),
             ),
           ),
@@ -215,38 +232,50 @@ class InteractiveDrawingCanvas extends StatelessWidget {
 }
 
 /// CustomPainter untuk merender garis Pena, Stabilo Tajwid, dan Virtual Laser Pointer
+///
+/// [referenceSize] digunakan untuk konversi koordinat normalisasi → piksel.
+/// Jika null, gunakan ukuran kanvas aktual. Untuk mode PDF, referenceSize
+/// = ukuran halaman PDF terscale sehingga titik ter-normalisasi dirender
+/// di posisi yang sama di semua device (HP, Tablet, Laptop).
 class DrawingCanvasPainter extends CustomPainter {
   final List<DrawingStroke> strokes;
   final DrawingStroke? currentStroke;
   final LaserPointerData? laserData;
+  final Size? referenceSize;
 
   DrawingCanvasPainter({
     required this.strokes,
     this.currentStroke,
     this.laserData,
+    this.referenceSize,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
+    // effectiveSize = referensi koordinat untuk konversi normalisasi → piksel
+    // Untuk PDF: referenceSize = halaman PDF terscale (bisa lebih tinggi dari canvas)
+    // Titik di luar area canvas otomatis di-clip oleh Canvas Flutter
+    final effectiveSize = referenceSize ?? size;
+
     // 1. Gambar semua goresan yang sudah tersimpan
     for (final stroke in strokes) {
-      _drawStroke(canvas, size, stroke);
+      _drawStroke(canvas, size, effectiveSize, stroke);
     }
 
     // 2. Gambar goresan aktif yang sedang ditarik jari
     if (currentStroke != null) {
-      _drawStroke(canvas, size, currentStroke!);
+      _drawStroke(canvas, size, effectiveSize, currentStroke!);
     }
 
     // 3. Gambar Virtual Laser Pointer Real-Time dengan efek glowing presisi tinggi
     if (laserData != null && laserData!.isActive) {
-      _drawLaserPointer(canvas, size, laserData!);
+      _drawLaserPointer(canvas, size, effectiveSize, laserData!);
     }
   }
 
-  void _drawStroke(Canvas canvas, Size size, DrawingStroke stroke) {
+  void _drawStroke(Canvas canvas, Size canvasSize, Size effectiveSize, DrawingStroke stroke) {
     if (stroke.points.isEmpty) return;
 
     final isHighlighter = stroke.isHighlighter;
@@ -257,7 +286,9 @@ class DrawingCanvasPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
-    final scale = (size.width / 400.0).clamp(0.6, 2.5);
+    // Gunakan canvasSize (bukan effectiveSize) untuk skala visual stroke
+    // agar ketebalan garis terlihat proporsional di layar, bukan di halaman PDF
+    final scale = (canvasSize.width / 400.0).clamp(0.6, 2.5);
     if (isHighlighter) {
       // Stabilo semi-transparan dengan blend mode agar teks di bawahnya tetap kontras & jelas
       paint.color = baseColor.withValues(alpha: 0.38);
@@ -270,30 +301,32 @@ class DrawingCanvasPainter extends CustomPainter {
     }
 
     if (stroke.points.length == 1) {
-      final point = stroke.points.first.toOffset(size);
+      // Gunakan effectiveSize untuk konversi koordinat normalisasi → piksel
+      final point = stroke.points.first.toOffset(effectiveSize);
       canvas.drawCircle(point, paint.strokeWidth / 2, paint..style = PaintingStyle.fill);
       return;
     }
 
     final path = Path();
-    final firstPoint = stroke.points.first.toOffset(size);
+    final firstPoint = stroke.points.first.toOffset(effectiveSize);
     path.moveTo(firstPoint.dx, firstPoint.dy);
 
     for (int i = 1; i < stroke.points.length; i++) {
-      final p0 = stroke.points[i - 1].toOffset(size);
-      final p1 = stroke.points[i].toOffset(size);
+      final p0 = stroke.points[i - 1].toOffset(effectiveSize);
+      final p1 = stroke.points[i].toOffset(effectiveSize);
       final midPoint = Offset((p0.dx + p1.dx) / 2, (p0.dy + p1.dy) / 2);
       path.quadraticBezierTo(p0.dx, p0.dy, midPoint.dx, midPoint.dy);
     }
 
-    final lastPoint = stroke.points.last.toOffset(size);
+    final lastPoint = stroke.points.last.toOffset(effectiveSize);
     path.lineTo(lastPoint.dx, lastPoint.dy);
 
     canvas.drawPath(path, paint);
   }
 
-  void _drawLaserPointer(Canvas canvas, Size size, LaserPointerData laser) {
-    final center = Offset(laser.nx * size.width, laser.ny * size.height);
+  void _drawLaserPointer(Canvas canvas, Size canvasSize, Size effectiveSize, LaserPointerData laser) {
+    // Gunakan effectiveSize agar posisi laser presisi lintas device
+    final center = Offset(laser.nx * effectiveSize.width, laser.ny * effectiveSize.height);
     final color = laser.color;
 
     // 1. Halo Pendar Luar (Outer Ambient Halo Glow)

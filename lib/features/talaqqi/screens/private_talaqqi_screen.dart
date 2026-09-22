@@ -528,27 +528,25 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   void _applyAnnotationSync(Map<String, dynamic> data) {
     if (!mounted || widget.isGuru) return;
     final action = data['annotation_action'] as String?;
-    setState(() {
-      if ((action == 'start_stroke' || action == 'update_stroke') && data['stroke'] != null) {
-        _currentDrawingStroke = DrawingStroke.fromJson(Map<String, dynamic>.from(data['stroke']));
-      } else if (action == 'add_stroke' && data['stroke'] != null) {
-        final newStroke = DrawingStroke.fromJson(Map<String, dynamic>.from(data['stroke']));
-        _drawingStrokes.removeWhere((s) => s.id == newStroke.id);
-        _drawingStrokes.add(newStroke);
-        _currentDrawingStroke = null;
-      } else if (action == 'erase_stroke' && data['erased_id'] != null) {
-        _drawingStrokes.removeWhere((s) => s.id == data['erased_id']);
-      } else if (action == 'clear_all') {
-        _drawingStrokes.clear();
-        _currentDrawingStroke = null;
-      } else if (action == 'full_sync' && data['all_strokes'] != null) {
-        final list = (data['all_strokes'] as List<dynamic>)
-            .map((s) => DrawingStroke.fromJson(Map<String, dynamic>.from(s)))
-            .toList();
-        _drawingStrokes = list;
-        _currentDrawingStroke = null;
-      }
-    });
+    if ((action == 'start_stroke' || action == 'update_stroke') && data['stroke'] != null) {
+      _currentDrawingStroke = DrawingStroke.fromJson(Map<String, dynamic>.from(data['stroke']));
+    } else if (action == 'add_stroke' && data['stroke'] != null) {
+      final newStroke = DrawingStroke.fromJson(Map<String, dynamic>.from(data['stroke']));
+      _drawingStrokes.removeWhere((s) => s.id == newStroke.id);
+      _drawingStrokes.add(newStroke);
+      _currentDrawingStroke = null;
+    } else if (action == 'erase_stroke' && data['erased_id'] != null) {
+      _drawingStrokes.removeWhere((s) => s.id == data['erased_id']);
+    } else if (action == 'clear_all') {
+      _drawingStrokes.clear();
+      _currentDrawingStroke = null;
+    } else if (action == 'full_sync' && data['all_strokes'] != null) {
+      final list = (data['all_strokes'] as List<dynamic>)
+          .map((s) => DrawingStroke.fromJson(Map<String, dynamic>.from(s)))
+          .toList();
+      _drawingStrokes = list;
+      _currentDrawingStroke = null;
+    }
     _canvasUpdateNotifier.value++;
   }
 
@@ -1541,94 +1539,47 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   Widget _buildPdfViewerStage(BuildContext context) {
     final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
     final bottomOffset = isLandscape ? 68.0 : (widget.isGuru ? 80.0 : 72.0);
-    final pdfId = _activePdf?.id;
 
     // =====================================================================
-    // ARSITEKTUR FLUID CANVAS (Sama dengan Mushaf & Whiteboard)
-    // InteractiveDrawingCanvas BUKAN di dalam InteractivePdfViewer.
-    // Kedua widget adalah SIBLING dalam Stack ini, sehingga update canvas
-    // via canvasUpdateNotifier TIDAK memicu rebuild PdfViewer tiles.
+    // ARSITEKTUR ANOTASI PDF MULTI-DEVICE PRESISI TINGGI
+    // Anotasi dirender via pageOverlaysBuilder di dalam InteractivePdfViewer
+    // sehingga terikat persis ke koordinat halaman PDF (0.0 - 1.0)
+    // dan presisi 100% konsisten lintas perangkat (HP ↔ Laptop).
+    // Performa tetap fluid (60+ FPS) berkat ValueListenableBuilder tanpa setState.
     // =====================================================================
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 1. PDF Viewer: hanya mengurusi tiles, sinkronisasi, dan navigasi halaman
-        Positioned.fill(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: InteractivePdfViewer(
-              bottomOffset: bottomOffset,
-              pdfList: _sessionPdfs,
-              activePdf: _activePdf,
-              isTeacher: widget.isGuru,
-              syncState: _pdfSyncState,
-              isDrawingActive: _isDrawingActive,
-              onPdfSwitched: _onPdfSwitched,
-              onSyncStateChanged: _onPdfSyncStateChanged,
-              onPageChanged: (page) {
-                // Update halaman aktif agar filter canvas sinkron
-                if (_pdfCurrentPage != page) {
-                  setState(() => _pdfCurrentPage = page);
-                  _canvasUpdateNotifier.value++;
-                }
-              },
-              onClosePdf: _closeMushafOrWhiteboard,
-            ),
-          ),
-        ),
-
-        // 2. Canvas Anotasi per-Halaman: update mandiri via ValueListenableBuilder
-        //    TIDAK menyentuh PDF viewer — persis pola Mushaf & Whiteboard
-        //    Filter KETAT: stroke harus punya pdfId & pageNumber yang cocok persis
-        //    (no null wildcard agar stroke Mushaf/Whiteboard tidak bocor ke PDF)
-        if (pdfId != null)
-          Positioned.fill(
-            child: ValueListenableBuilder<int>(
-              valueListenable: _canvasUpdateNotifier,
-              builder: (context, _, __) {
-                // ====================================================
-                // FILTER STRICT PER-HALAMAN (seperti per-ayah di Mushaf)
-                // Stroke hanya muncul di halaman PDF yang sama persis
-                // ====================================================
-                final dynStrokes = _drawingStrokes
-                    .where((s) => s.pdfId == pdfId && s.pageNumber == _pdfCurrentPage)
-                    .toList();
-                final dynCurStroke = (_currentDrawingStroke != null &&
-                        _currentDrawingStroke!.pdfId == pdfId &&
-                        _currentDrawingStroke!.pageNumber == _pdfCurrentPage)
-                    ? _currentDrawingStroke
-                    : null;
-                final dynLaser = (_activeLaserData != null &&
-                        _activeLaserData!.isActive &&
-                        _activeLaserData!.pdfId == pdfId &&
-                        _activeLaserData!.pageNumber == _pdfCurrentPage)
-                    ? _activeLaserData
-                    : null;
-
-                return RepaintBoundary(
-                  child: InteractiveDrawingCanvas(
-                    strokes: dynStrokes,
-                    currentStroke: dynCurStroke,
-                    laserData: dynLaser,
-                    isInteractive: widget.isGuru && _isDrawingActive,
-                    isVisible: _isStrokesVisible,
-                    currentTool: _activeAnnotationTool,
-                    selectedColor: _activeAnnotationColor,
-                    strokeWidth: 3.5,
-                    pageNumber: _pdfCurrentPage,
-                    pdfId: pdfId,
-                    onStrokeStart: _onStrokeStart,
-                    onStrokeUpdate: _onStrokeUpdate,
-                    onStrokeEnd: _onStrokeEnd,
-                    onStrokeErased: _onStrokeErased,
-                    onLaserPointerMoved: _onLaserMoved,
-                    onLaserPointerEnded: _onLaserEnded,
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: InteractivePdfViewer(
+        bottomOffset: bottomOffset,
+        pdfList: _sessionPdfs,
+        activePdf: _activePdf,
+        isTeacher: widget.isGuru,
+        syncState: _pdfSyncState,
+        isDrawingActive: _isDrawingActive,
+        drawingStrokes: _drawingStrokes,
+        currentDrawingStroke: _currentDrawingStroke,
+        activeLaserData: _activeLaserData,
+        canvasUpdateNotifier: _canvasUpdateNotifier,
+        isStrokesVisible: _isStrokesVisible,
+        currentTool: _activeAnnotationTool,
+        selectedColor: _activeAnnotationColor,
+        strokeWidth: 3.5,
+        onStrokeStart: _onStrokeStart,
+        onStrokeUpdate: _onStrokeUpdate,
+        onStrokeEnd: _onStrokeEnd,
+        onStrokeErased: _onStrokeErased,
+        onLaserPointerMoved: _onLaserMoved,
+        onLaserPointerEnded: _onLaserEnded,
+        onPdfSwitched: _onPdfSwitched,
+        onSyncStateChanged: _onPdfSyncStateChanged,
+        onPageChanged: (page) {
+          if (_pdfCurrentPage != page) {
+            _pdfCurrentPage = page;
+            _canvasUpdateNotifier.value++;
+          }
+        },
+        onClosePdf: _closeMushafOrWhiteboard,
+      ),
     );
   }
 
@@ -1669,9 +1620,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       _laserFadeTimer?.cancel();
       _laserFadeTimer = Timer(const Duration(milliseconds: 600), () {
         if (mounted) {
-          setState(() {
-            _activeLaserData = null;
-          });
+          _activeLaserData = null;
+          _canvasUpdateNotifier.value++;
         }
       });
     }
@@ -1682,9 +1632,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _onStrokeStart(DrawingStroke stroke) {
     _onUserInteracted();
-    setState(() {
-      _currentDrawingStroke = stroke;
-    });
+    _currentDrawingStroke = stroke;
     _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       _broadcastLivekitData({
@@ -1712,10 +1660,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   }
 
   void _onStrokeEnd(DrawingStroke stroke) {
-    setState(() {
-      _drawingStrokes.add(stroke);
-      _currentDrawingStroke = null;
-    });
+    _drawingStrokes.add(stroke);
+    _currentDrawingStroke = null;
     _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
@@ -1733,9 +1679,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _onStrokeErased(String strokeId) {
     _onUserInteracted();
-    setState(() {
-      _drawingStrokes.removeWhere((s) => s.id == strokeId);
-    });
+    _drawingStrokes.removeWhere((s) => s.id == strokeId);
     _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
@@ -1754,56 +1698,52 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   void _undoLastStroke() {
     _onUserInteracted();
     DrawingStroke? removed;
-    setState(() {
-      if (_canvasMode == TalaqqiCanvasMode.whiteboard) {
-        final index = _drawingStrokes.lastIndexWhere((s) => s.ayahNumber == null && s.pageNumber == null);
-        if (index != -1) {
-          removed = _drawingStrokes.removeAt(index);
-        }
-      } else if (_canvasMode == TalaqqiCanvasMode.pdf) {
-        final curPage = _pdfSyncState.currentPage;
-        final curPdfId = _activePdf?.id;
-        final index = _drawingStrokes.lastIndexWhere((s) => s.pdfId == curPdfId && s.pageNumber == curPage);
-        if (index != -1) {
-          removed = _drawingStrokes.removeAt(index);
-        }
-      } else {
-        final index = _drawingStrokes.lastIndexWhere((s) => s.surahNumber == _currentSurahNumber);
-        if (index != -1) {
-          removed = _drawingStrokes.removeAt(index);
-        }
+    if (_canvasMode == TalaqqiCanvasMode.whiteboard) {
+      final index = _drawingStrokes.lastIndexWhere((s) => s.ayahNumber == null && s.pageNumber == null);
+      if (index != -1) {
+        removed = _drawingStrokes.removeAt(index);
       }
-    });
+    } else if (_canvasMode == TalaqqiCanvasMode.pdf) {
+      final curPage = _pdfSyncState.currentPage;
+      final curPdfId = _activePdf?.id;
+      final index = _drawingStrokes.lastIndexWhere((s) => s.pdfId == curPdfId && s.pageNumber == curPage);
+      if (index != -1) {
+        removed = _drawingStrokes.removeAt(index);
+      }
+    } else {
+      final index = _drawingStrokes.lastIndexWhere((s) => s.surahNumber == _currentSurahNumber);
+      if (index != -1) {
+        removed = _drawingStrokes.removeAt(index);
+      }
+    }
     _canvasUpdateNotifier.value++;
 
     if (removed != null && widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
         orgId: _effectiveOrgId,
         action: 'erase_stroke',
-        erasedStrokeId: removed!.id,
+        erasedStrokeId: removed.id,
       );
       _broadcastLivekitData({
         '_event': 'talaqqi_annotation',
         'annotation_action': 'erase_stroke',
-        'erased_id': removed!.id,
+        'erased_id': removed.id,
       });
     }
   }
 
   void _clearAllStrokes() {
     _onUserInteracted();
-    setState(() {
-      if (_canvasMode == TalaqqiCanvasMode.whiteboard) {
-        _drawingStrokes.removeWhere((s) => s.ayahNumber == null && s.pageNumber == null);
-      } else if (_canvasMode == TalaqqiCanvasMode.pdf) {
-        final curPage = _pdfSyncState.currentPage;
-        final curPdfId = _activePdf?.id;
-        _drawingStrokes.removeWhere((s) => s.pdfId == curPdfId && s.pageNumber == curPage);
-      } else {
-        _drawingStrokes.removeWhere((s) => s.surahNumber == _currentSurahNumber);
-      }
-      _currentDrawingStroke = null;
-    });
+    if (_canvasMode == TalaqqiCanvasMode.whiteboard) {
+      _drawingStrokes.removeWhere((s) => s.ayahNumber == null && s.pageNumber == null);
+    } else if (_canvasMode == TalaqqiCanvasMode.pdf) {
+      final curPage = _pdfSyncState.currentPage;
+      final curPdfId = _activePdf?.id;
+      _drawingStrokes.removeWhere((s) => s.pdfId == curPdfId && s.pageNumber == curPage);
+    } else {
+      _drawingStrokes.removeWhere((s) => s.surahNumber == _currentSurahNumber);
+    }
+    _currentDrawingStroke = null;
     _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
