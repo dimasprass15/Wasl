@@ -2173,24 +2173,50 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         return;
       }
 
-      final serverNode = await ServerRoutingService.resolveActiveServer(effectiveOrgId);
+      final servers = await ServerRoutingService.getAvailableServers(effectiveOrgId);
       final roomName = 'halaqoh_$effectiveOrgId';
       final identity = widget.isGuru
           ? 'guru_${widget.guruName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}'
           : 'santri_${widget.santriName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
 
-      final token = LivekitService.generateAccessToken(
-        roomName: roomName,
-        participantIdentity: identity,
-        participantName: widget.isGuru ? widget.guruName : widget.santriName,
-        apiKey: serverNode.livekitApiKey,
-        apiSecret: serverNode.livekitApiSecret,
-      );
+      Room? connectedRoom;
+      for (final srv in servers) {
+        if (srv.status == 'offline') continue;
+        try {
+          debugPrint('[Wasl LiveKit] Mencoba koneksi ke server: ${srv.name} (${srv.livekitUrl})');
+          final token = LivekitService.generateAccessToken(
+            roomName: roomName,
+            participantIdentity: identity,
+            participantName: widget.isGuru ? widget.guruName : widget.santriName,
+            apiKey: srv.livekitApiKey,
+            apiSecret: srv.livekitApiSecret,
+          );
+          final room = await LivekitService.connectToRoom(
+            livekitUrl: srv.livekitUrl,
+            token: token,
+          ).timeout(const Duration(seconds: 8));
+          connectedRoom = room;
+          debugPrint('[Wasl LiveKit] Sukses terkoneksi ke: ${srv.name}');
+          break;
+        } catch (e) {
+          debugPrint('[Wasl LiveKit] Gagal konek ke ${srv.name}: $e. Mencoba server berikutnya...');
+        }
+      }
 
-      final room = await LivekitService.connectToRoom(
-        livekitUrl: serverNode.livekitUrl,
-        token: token,
-      );
+      if (connectedRoom == null) {
+        debugPrint('[Wasl LiveKit] Mencoba default fallback LiveKit Cloud Singapore...');
+        final token = LivekitService.generateAccessToken(
+          roomName: roomName,
+          participantIdentity: identity,
+          participantName: widget.isGuru ? widget.guruName : widget.santriName,
+        );
+        connectedRoom = await LivekitService.connectToRoom(
+          livekitUrl: LivekitService.defaultLivekitUrl,
+          token: token,
+        );
+      }
+
+      final room = connectedRoom;
 
       if (!mounted) {
         await room.disconnect();

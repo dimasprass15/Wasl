@@ -83,17 +83,6 @@ class LivekitService {
         token,
         connectOptions: const ConnectOptions(
           autoSubscribe: true,
-          rtcConfiguration: RTCConfiguration(
-            iceServers: [
-              RTCIceServer(
-                urls: [
-                  'stun:stun.l.google.com:19302',
-                  'stun:stun1.l.google.com:19302',
-                  'stun:stun2.l.google.com:19302',
-                ],
-              ),
-            ],
-          ),
         ),
       );
       debugPrint('[LiveKit SFU] Berhasil terkoneksi ke room: ${room.name}');
