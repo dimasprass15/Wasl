@@ -1577,56 +1577,57 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           ),
         ),
 
-        // 2. Canvas Anotasi: update mandiri via ValueListenableBuilder
+        // 2. Canvas Anotasi per-Halaman: update mandiri via ValueListenableBuilder
         //    TIDAK menyentuh PDF viewer — persis pola Mushaf & Whiteboard
-        Positioned.fill(
-          child: ValueListenableBuilder<int>(
-            valueListenable: _canvasUpdateNotifier,
-            builder: (context, _, __) {
-              // Filter ketat: hanya tampilkan goresan untuk PDF & halaman aktif
-              final dynStrokes = _drawingStrokes
-                  .where((s) =>
-                      (s.pdfId == pdfId || s.pdfId == null) &&
-                      (s.pageNumber == _pdfCurrentPage || s.pageNumber == null))
-                  .toList();
-              final dynCurStroke =
-                  (_currentDrawingStroke != null &&
-                          (_currentDrawingStroke!.pdfId == pdfId || _currentDrawingStroke!.pdfId == null) &&
-                          (_currentDrawingStroke!.pageNumber == _pdfCurrentPage ||
-                              _currentDrawingStroke!.pageNumber == null))
-                      ? _currentDrawingStroke
-                      : null;
-              final dynLaser = (_activeLaserData != null &&
-                      _activeLaserData!.isActive &&
-                      (_activeLaserData!.pdfId == pdfId || _activeLaserData!.pdfId == null) &&
-                      (_activeLaserData!.pageNumber == _pdfCurrentPage ||
-                          _activeLaserData!.pageNumber == null))
-                  ? _activeLaserData
-                  : null;
+        //    Filter KETAT: stroke harus punya pdfId & pageNumber yang cocok persis
+        //    (no null wildcard agar stroke Mushaf/Whiteboard tidak bocor ke PDF)
+        if (pdfId != null)
+          Positioned.fill(
+            child: ValueListenableBuilder<int>(
+              valueListenable: _canvasUpdateNotifier,
+              builder: (context, _, __) {
+                // ====================================================
+                // FILTER STRICT PER-HALAMAN (seperti per-ayah di Mushaf)
+                // Stroke hanya muncul di halaman PDF yang sama persis
+                // ====================================================
+                final dynStrokes = _drawingStrokes
+                    .where((s) => s.pdfId == pdfId && s.pageNumber == _pdfCurrentPage)
+                    .toList();
+                final dynCurStroke = (_currentDrawingStroke != null &&
+                        _currentDrawingStroke!.pdfId == pdfId &&
+                        _currentDrawingStroke!.pageNumber == _pdfCurrentPage)
+                    ? _currentDrawingStroke
+                    : null;
+                final dynLaser = (_activeLaserData != null &&
+                        _activeLaserData!.isActive &&
+                        _activeLaserData!.pdfId == pdfId &&
+                        _activeLaserData!.pageNumber == _pdfCurrentPage)
+                    ? _activeLaserData
+                    : null;
 
-              return RepaintBoundary(
-                child: InteractiveDrawingCanvas(
-                  strokes: dynStrokes,
-                  currentStroke: dynCurStroke,
-                  laserData: dynLaser,
-                  isInteractive: widget.isGuru && _isDrawingActive,
-                  isVisible: _isStrokesVisible,
-                  currentTool: _activeAnnotationTool,
-                  selectedColor: _activeAnnotationColor,
-                  strokeWidth: 3.5,
-                  pageNumber: _pdfCurrentPage,
-                  pdfId: pdfId,
-                  onStrokeStart: _onStrokeStart,
-                  onStrokeUpdate: _onStrokeUpdate,
-                  onStrokeEnd: _onStrokeEnd,
-                  onStrokeErased: _onStrokeErased,
-                  onLaserPointerMoved: _onLaserMoved,
-                  onLaserPointerEnded: _onLaserEnded,
-                ),
-              );
-            },
+                return RepaintBoundary(
+                  child: InteractiveDrawingCanvas(
+                    strokes: dynStrokes,
+                    currentStroke: dynCurStroke,
+                    laserData: dynLaser,
+                    isInteractive: widget.isGuru && _isDrawingActive,
+                    isVisible: _isStrokesVisible,
+                    currentTool: _activeAnnotationTool,
+                    selectedColor: _activeAnnotationColor,
+                    strokeWidth: 3.5,
+                    pageNumber: _pdfCurrentPage,
+                    pdfId: pdfId,
+                    onStrokeStart: _onStrokeStart,
+                    onStrokeUpdate: _onStrokeUpdate,
+                    onStrokeEnd: _onStrokeEnd,
+                    onStrokeErased: _onStrokeErased,
+                    onLaserPointerMoved: _onLaserMoved,
+                    onLaserPointerEnded: _onLaserEnded,
+                  ),
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }

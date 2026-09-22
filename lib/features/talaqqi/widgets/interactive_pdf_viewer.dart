@@ -493,6 +493,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             setState(() {
               _totalPages = document.pages.length;
             });
+            // Beritahu parent halaman aktif saat PDF pertama terbuka
+            // agar _pdfCurrentPage di parent langsung sinkron
+            widget.onPageChanged?.call(_currentPage);
             if (widget.isTeacher) {
               _notifySync(page: _currentPage);
             } else {
@@ -530,6 +533,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             setState(() {
               _totalPages = document.pages.length;
             });
+            // Beritahu parent halaman aktif saat PDF pertama terbuka
+            widget.onPageChanged?.call(_currentPage);
             if (widget.isTeacher) {
               _notifySync(page: _currentPage);
             } else {
