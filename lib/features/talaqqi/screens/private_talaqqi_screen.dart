@@ -546,6 +546,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         _currentDrawingStroke = null;
       }
     });
+    _canvasUpdateNotifier.value++;
   }
 
   void _applyMushafScrollSync(Map<String, dynamic> data) {
@@ -1620,6 +1621,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     setState(() {
       _currentDrawingStroke = stroke;
     });
+    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       _broadcastLivekitData({
         '_event': 'talaqqi_annotation',
@@ -1650,6 +1652,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       _drawingStrokes.add(stroke);
       _currentDrawingStroke = null;
     });
+    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
         orgId: _effectiveOrgId,
@@ -1669,6 +1672,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     setState(() {
       _drawingStrokes.removeWhere((s) => s.id == strokeId);
     });
+    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
         orgId: _effectiveOrgId,
@@ -1706,6 +1710,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         }
       }
     });
+    _canvasUpdateNotifier.value++;
 
     if (removed != null && widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
@@ -1735,6 +1740,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       }
       _currentDrawingStroke = null;
     });
+    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
         orgId: _effectiveOrgId,
@@ -5166,8 +5172,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                           : _drawingStrokes.any((s) => s.surahNumber == _currentSurahNumber)),
                   isDrawingActive: _isDrawingActive,
                   isStrokesVisible: _isStrokesVisible,
-                  onToolChanged: (tool) =>
-                      setState(() => _activeAnnotationTool = tool),
+                  onToolChanged: (tool) => setState(() {
+                    _activeAnnotationTool = tool;
+                    _isDrawingActive = true;
+                  }),
                   onColorChanged: (color) =>
                       setState(() => _activeAnnotationColor = color),
                   onModeChanged: (mode) => _setCanvasMode(mode),
