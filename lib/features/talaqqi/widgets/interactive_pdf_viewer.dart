@@ -1,34 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
-import '../models/annotation_model.dart';
 import '../models/pdf_session_model.dart';
-import 'interactive_drawing_canvas.dart';
 
-/// Widget Viewer PDF Interaktif dengan Lapisan Anotasi & Sinkronisasi Real-Time
+/// Widget Viewer PDF Interaktif dengan Sinkronisasi Real-Time
+/// NOTE: Layer anotasi (InteractiveDrawingCanvas) TIDAK lagi ada di sini.
+/// Canvas diletakkan sebagai sibling di luar widget ini (di _buildPdfViewerStage)
+/// agar performa drawing setara dengan Mushaf dan Whiteboard (60 FPS).
 class InteractivePdfViewer extends StatefulWidget {
   final List<SessionPdfItem> pdfList;
   final SessionPdfItem? activePdf;
   final bool isTeacher;
   final PdfSyncState syncState;
-  final List<DrawingStroke> strokes;
-  final DrawingStroke? currentStroke;
-  final LaserPointerData? laserData;
-  final AnnotationToolType currentTool;
-  final Color selectedColor;
-  final double strokeWidth;
   final bool isDrawingActive;
-  final ValueNotifier<int>? canvasUpdateNotifier;
   final double? bottomOffset;
 
   // Callback dari Ustadz
   final ValueChanged<SessionPdfItem>? onPdfSwitched;
   final ValueChanged<PdfSyncState>? onSyncStateChanged;
-  final ValueChanged<DrawingStroke>? onStrokeStart;
-  final ValueChanged<DrawingStroke>? onStrokeUpdate;
-  final ValueChanged<DrawingStroke>? onStrokeEnd;
-  final ValueChanged<String>? onStrokeErased;
-  final ValueChanged<LaserPointerData>? onLaserPointerMoved;
-  final VoidCallback? onLaserPointerEnded;
+  final ValueChanged<int>? onPageChanged; // Notifikasi halaman aktif ke parent untuk filter canvas
   final VoidCallback? onClosePdf;
 
   const InteractivePdfViewer({
@@ -37,23 +26,11 @@ class InteractivePdfViewer extends StatefulWidget {
     required this.activePdf,
     required this.isTeacher,
     required this.syncState,
-    required this.strokes,
-    this.currentStroke,
-    this.laserData,
-    this.currentTool = AnnotationToolType.pen,
-    this.selectedColor = const Color(0xFFF59E0B),
-    this.strokeWidth = 3.5,
-    this.isDrawingActive = true,
-    this.canvasUpdateNotifier,
+    this.isDrawingActive = false,
     this.bottomOffset,
     this.onPdfSwitched,
     this.onSyncStateChanged,
-    this.onStrokeStart,
-    this.onStrokeUpdate,
-    this.onStrokeEnd,
-    this.onStrokeErased,
-    this.onLaserPointerMoved,
-    this.onLaserPointerEnded,
+    this.onPageChanged,
     this.onClosePdf,
   });
 
@@ -118,6 +95,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             setState(() {
               _currentPage = widget.syncState.currentPage;
             });
+            widget.onPageChanged?.call(widget.syncState.currentPage);
           }
         }
 
@@ -286,8 +264,6 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       );
     }
 
-    final pdfId = pdf.id;
-
     return Container(
       color: const Color(0xFF0F172A),
       child: Stack(
@@ -296,50 +272,6 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           // 1. PDF Viewer Layer (Native GPU-rendered Kitab/Modul PDF)
           Positioned.fill(
             child: _buildPdfContent(pdf),
-          ),
-
-          // 2. High-Performance Fluid Drawing Canvas Layer (Top-Level Responsive 60 FPS untuk PWA)
-          Positioned.fill(
-            child: ValueListenableBuilder<int>(
-              valueListenable: widget.canvasUpdateNotifier ?? ValueNotifier<int>(0),
-              builder: (context, _, __) {
-                // Filter ketat: Hanya tampilkan coretan dan laser yang sesuai dengan Halaman & Kitab aktif
-                final dynStrokes = widget.strokes
-                    .where((s) => (s.pdfId == pdfId || s.pdfId == null) && (s.pageNumber == _currentPage || s.pageNumber == null))
-                    .toList();
-                final dynCurStroke = ((widget.currentStroke?.pdfId == pdfId || widget.currentStroke?.pdfId == null) &&
-                        (widget.currentStroke?.pageNumber == _currentPage || widget.currentStroke?.pageNumber == null))
-                    ? widget.currentStroke
-                    : null;
-                final dynLaser = (widget.laserData != null &&
-                        widget.laserData!.isActive &&
-                        (widget.laserData!.pdfId == pdfId || widget.laserData!.pdfId == null) &&
-                        (widget.laserData!.pageNumber == _currentPage || widget.laserData!.pageNumber == null))
-                    ? widget.laserData
-                    : null;
-
-                return RepaintBoundary(
-                  child: InteractiveDrawingCanvas(
-                    strokes: dynStrokes,
-                    currentStroke: dynCurStroke,
-                    laserData: dynLaser,
-                    isInteractive: widget.isTeacher && widget.isDrawingActive,
-                    isVisible: true,
-                    currentTool: widget.currentTool,
-                    selectedColor: widget.selectedColor,
-                    strokeWidth: widget.strokeWidth,
-                    pageNumber: _currentPage,
-                    pdfId: pdfId,
-                    onStrokeStart: widget.onStrokeStart,
-                    onStrokeUpdate: widget.onStrokeUpdate,
-                    onStrokeEnd: widget.onStrokeEnd,
-                    onStrokeErased: widget.onStrokeErased,
-                    onLaserPointerMoved: widget.onLaserPointerMoved,
-                    onLaserPointerEnded: widget.onLaserPointerEnded,
-                  ),
-                );
-              },
-            ),
           ),
 
           // 2. Header Bar / Top Status Bar
@@ -470,6 +402,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                                 _pdfController.goToPage(pageNumber: target);
                                 setState(() => _currentPage = target);
                                 _notifySync(page: target);
+                                widget.onPageChanged?.call(target);
                               }
                             : null,
                       ),
@@ -497,6 +430,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                                 _pdfController.goToPage(pageNumber: target);
                                 setState(() => _currentPage = target);
                                 _notifySync(page: target);
+                                widget.onPageChanged?.call(target);
                               }
                             : null,
                       ),
@@ -540,6 +474,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   }
 
   Widget _buildPdfContent(SessionPdfItem pdf) {
+    // Saat drawing aktif, matikan gesture scroll/zoom PDF agar tidak konflik dengan canvas
     final allowPdfGestures = !widget.isDrawingActive;
 
     if (pdf.localBytes != null && pdf.localBytes!.isNotEmpty) {
@@ -573,6 +508,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             if (page != null && page != _currentPage) {
               setState(() => _currentPage = page);
               _notifySync(page: page);
+              widget.onPageChanged?.call(page);
             }
           },
         ),
@@ -609,6 +545,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             if (page != null && page != _currentPage) {
               setState(() => _currentPage = page);
               _notifySync(page: page);
+              widget.onPageChanged?.call(page);
             }
           },
         ),

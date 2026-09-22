@@ -176,6 +176,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   List<SessionPdfItem> _sessionPdfs = [];
   SessionPdfItem? _activePdf;
   PdfSyncState _pdfSyncState = const PdfSyncState();
+  // Halaman PDF aktif — ditracking di parent agar canvas filter bisa bekerja
+  // tanpa harus masuk ke dalam InteractivePdfViewer (pola Mushaf/Whiteboard)
+  int _pdfCurrentPage = 1;
 
   // Alat Anotasi Interaktif Ter-normalisasi (Pena, Stabilo, Laser Pointer, Penghapus)
   List<DrawingStroke> _drawingStrokes = [];
@@ -1538,33 +1541,93 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   Widget _buildPdfViewerStage(BuildContext context) {
     final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
     final bottomOffset = isLandscape ? 68.0 : (widget.isGuru ? 80.0 : 72.0);
+    final pdfId = _activePdf?.id;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: InteractivePdfViewer(
-        bottomOffset: bottomOffset,
-        pdfList: _sessionPdfs,
-        activePdf: _activePdf,
-        isTeacher: widget.isGuru,
-        syncState: _pdfSyncState,
-        strokes: _drawingStrokes,
-        currentStroke: _currentDrawingStroke,
-        laserData: _activeLaserData,
-        currentTool: _activeAnnotationTool,
-        selectedColor: _activeAnnotationColor,
-        strokeWidth: 3.5,
-        isDrawingActive: _isDrawingActive,
-        canvasUpdateNotifier: _canvasUpdateNotifier,
-        onPdfSwitched: _onPdfSwitched,
-        onSyncStateChanged: _onPdfSyncStateChanged,
-        onStrokeStart: _onStrokeStart,
-        onStrokeUpdate: _onStrokeUpdate,
-        onStrokeEnd: _onStrokeEnd,
-        onStrokeErased: _onStrokeErased,
-        onLaserPointerMoved: _onLaserMoved,
-        onLaserPointerEnded: _onLaserEnded,
-        onClosePdf: _closeMushafOrWhiteboard,
-      ),
+    // =====================================================================
+    // ARSITEKTUR FLUID CANVAS (Sama dengan Mushaf & Whiteboard)
+    // InteractiveDrawingCanvas BUKAN di dalam InteractivePdfViewer.
+    // Kedua widget adalah SIBLING dalam Stack ini, sehingga update canvas
+    // via canvasUpdateNotifier TIDAK memicu rebuild PdfViewer tiles.
+    // =====================================================================
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // 1. PDF Viewer: hanya mengurusi tiles, sinkronisasi, dan navigasi halaman
+        Positioned.fill(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: InteractivePdfViewer(
+              bottomOffset: bottomOffset,
+              pdfList: _sessionPdfs,
+              activePdf: _activePdf,
+              isTeacher: widget.isGuru,
+              syncState: _pdfSyncState,
+              isDrawingActive: _isDrawingActive,
+              onPdfSwitched: _onPdfSwitched,
+              onSyncStateChanged: _onPdfSyncStateChanged,
+              onPageChanged: (page) {
+                // Update halaman aktif agar filter canvas sinkron
+                if (_pdfCurrentPage != page) {
+                  setState(() => _pdfCurrentPage = page);
+                  _canvasUpdateNotifier.value++;
+                }
+              },
+              onClosePdf: _closeMushafOrWhiteboard,
+            ),
+          ),
+        ),
+
+        // 2. Canvas Anotasi: update mandiri via ValueListenableBuilder
+        //    TIDAK menyentuh PDF viewer — persis pola Mushaf & Whiteboard
+        Positioned.fill(
+          child: ValueListenableBuilder<int>(
+            valueListenable: _canvasUpdateNotifier,
+            builder: (context, _, __) {
+              // Filter ketat: hanya tampilkan goresan untuk PDF & halaman aktif
+              final dynStrokes = _drawingStrokes
+                  .where((s) =>
+                      (s.pdfId == pdfId || s.pdfId == null) &&
+                      (s.pageNumber == _pdfCurrentPage || s.pageNumber == null))
+                  .toList();
+              final dynCurStroke =
+                  (_currentDrawingStroke != null &&
+                          (_currentDrawingStroke!.pdfId == pdfId || _currentDrawingStroke!.pdfId == null) &&
+                          (_currentDrawingStroke!.pageNumber == _pdfCurrentPage ||
+                              _currentDrawingStroke!.pageNumber == null))
+                      ? _currentDrawingStroke
+                      : null;
+              final dynLaser = (_activeLaserData != null &&
+                      _activeLaserData!.isActive &&
+                      (_activeLaserData!.pdfId == pdfId || _activeLaserData!.pdfId == null) &&
+                      (_activeLaserData!.pageNumber == _pdfCurrentPage ||
+                          _activeLaserData!.pageNumber == null))
+                  ? _activeLaserData
+                  : null;
+
+              return RepaintBoundary(
+                child: InteractiveDrawingCanvas(
+                  strokes: dynStrokes,
+                  currentStroke: dynCurStroke,
+                  laserData: dynLaser,
+                  isInteractive: widget.isGuru && _isDrawingActive,
+                  isVisible: _isStrokesVisible,
+                  currentTool: _activeAnnotationTool,
+                  selectedColor: _activeAnnotationColor,
+                  strokeWidth: 3.5,
+                  pageNumber: _pdfCurrentPage,
+                  pdfId: pdfId,
+                  onStrokeStart: _onStrokeStart,
+                  onStrokeUpdate: _onStrokeUpdate,
+                  onStrokeEnd: _onStrokeEnd,
+                  onStrokeErased: _onStrokeErased,
+                  onLaserPointerMoved: _onLaserMoved,
+                  onLaserPointerEnded: _onLaserEnded,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 
