@@ -68,11 +68,13 @@ class LivekitService {
         defaultCameraCaptureOptions: CameraCaptureOptions(
           maxFrameRate: 30,
           cameraPosition: CameraPosition.front,
+          stopCameraCaptureOnMute: false,
         ),
         defaultAudioCaptureOptions: AudioCaptureOptions(
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          stopAudioCaptureOnMute: false,
         ),
       ),
     );

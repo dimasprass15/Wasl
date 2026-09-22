@@ -1962,7 +1962,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               // Langsung matikan kamera & mic di stream LiveKit lokal
               if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
                 unawaited(_livekitRoom!.localParticipant!.setCameraEnabled(false));
-                unawaited(_livekitRoom!.localParticipant!.setMicrophoneEnabled(false));
+                unawaited(_livekitRoom!.localParticipant!.setMicrophoneEnabled(
+                  false,
+                  audioCaptureOptions: const AudioCaptureOptions(
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                    stopAudioCaptureOnMute: false,
+                  ),
+                ));
               }
 
               // Broadcast status kamera & mic santri ke seluruh room
@@ -2013,7 +2021,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             if (_isMicOn) {
               setState(() => _isMicOn = false);
               if (_livekitRoom != null) {
-                _livekitRoom!.localParticipant?.setMicrophoneEnabled(false);
+                _livekitRoom!.localParticipant?.setMicrophoneEnabled(
+                  false,
+                  audioCaptureOptions: const AudioCaptureOptions(
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                    stopAudioCaptureOnMute: false,
+                  ),
+                );
               }
             }
             if (mounted) {
@@ -2596,7 +2612,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
       if (_isMicOn) {
         try {
-          await room.localParticipant?.setMicrophoneEnabled(true);
+          await room.localParticipant?.setMicrophoneEnabled(
+            true,
+            audioCaptureOptions: const AudioCaptureOptions(
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              stopAudioCaptureOnMute: false,
+            ),
+          );
         } catch (e) {
           debugPrint('[Wasl LiveKit] Auto-publish mic error: $e');
         }
@@ -2746,7 +2770,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
     try {
       if (_livekitRoom != null) {
-        await _livekitRoom!.localParticipant?.setMicrophoneEnabled(nextState);
+        await _livekitRoom!.localParticipant?.setMicrophoneEnabled(
+          nextState,
+          audioCaptureOptions: const AudioCaptureOptions(
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            stopAudioCaptureOnMute: false,
+          ),
+        );
       }
       setState(() => _isMicOn = nextState);
 
