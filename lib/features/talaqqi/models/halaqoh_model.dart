@@ -1,3 +1,5 @@
+import 'package:livekit_client/livekit_client.dart';
+
 class HalaqohParticipant {
   final String id;
   String name;
@@ -7,6 +9,7 @@ class HalaqohParticipant {
   bool isCameraOn;
   bool isSpotlighted;
   bool isOnline;
+  ConnectionQuality connectionQuality;
 
   HalaqohParticipant({
     required this.id,
@@ -17,6 +20,7 @@ class HalaqohParticipant {
     this.isCameraOn = false,
     this.isSpotlighted = false,
     this.isOnline = true,
+    this.connectionQuality = ConnectionQuality.unknown,
   });
 
   Map<String, dynamic> toJson() => {

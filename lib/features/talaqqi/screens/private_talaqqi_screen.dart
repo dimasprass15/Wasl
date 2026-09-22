@@ -103,6 +103,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     bool? isCameraOn,
     bool? isSpotlighted,
     bool isOnline = true,
+    ConnectionQuality? connectionQuality,
   }) {
     final key = _normalizeParticipantKey(rawId.isNotEmpty ? rawId : name);
     if (key.isEmpty) return;
@@ -121,6 +122,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       if (isMicOn != null) p.isMicOn = isMicOn;
       if (isCameraOn != null) p.isCameraOn = isCameraOn;
       if (isSpotlighted != null) p.isSpotlighted = isSpotlighted;
+      if (connectionQuality != null) p.connectionQuality = connectionQuality;
     } else {
       _halaqohRoster[key] = HalaqohParticipant(
         id: key,
@@ -131,6 +133,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         isCameraOn: isCameraOn ?? false,
         isSpotlighted: isSpotlighted ?? (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == key),
         isOnline: isOnline,
+        connectionQuality: connectionQuality ?? ConnectionQuality.unknown,
       );
     }
   }
@@ -151,13 +154,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   Timer? _reconnectTimer;
   bool _isSessionEndedDialogShown = false;
 
-  // LiveKit SFU Video Call Room & Tracks
+  // LiveKit SFU Video Call Room, Tracks & Network Quality
   Room? _livekitRoom;
   EventsListener<RoomEvent>? _livekitListener;
   VideoTrack? _localVideoTrack;
   VideoTrack? _remoteVideoTrack;
   bool _isLivekitConnected = false;
   bool _isCameraLoading = false;
+  ConnectionQuality _localConnectionQuality = ConnectionQuality.unknown;
+  ConnectionQuality _remoteConnectionQuality = ConnectionQuality.unknown;
 
   // Mushaf Talaqqi, Papan Tulis & Modul PDF Mode
   bool _isMushafOpen = false;
@@ -2308,6 +2313,34 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         ..on<RoomDisconnectedEvent>((_) {
           if (mounted) setState(() => _isLocalReconnecting = false);
         })
+        ..on<ParticipantConnectionQualityUpdatedEvent>((event) {
+          if (mounted) {
+            final isLocal = event.participant is LocalParticipant ||
+                (room.localParticipant != null &&
+                    event.participant.identity == room.localParticipant!.identity);
+            final quality = event.connectionQuality;
+            setState(() {
+              if (isLocal) {
+                _localConnectionQuality = quality;
+              } else {
+                final isSantri = event.participant.identity.startsWith('santri');
+                final isGuru = event.participant.identity.startsWith('guru') || (!isSantri);
+                if ((widget.isGuru && isSantri) || (!widget.isGuru && isGuru)) {
+                  _remoteConnectionQuality = quality;
+                }
+                final pKey = _normalizeParticipantKey(event.participant.identity);
+                final pNameKey = _normalizeParticipantKey(event.participant.name);
+                for (final p in _halaqohRoster.values) {
+                  final itemKey = _normalizeParticipantKey(p.id);
+                  final itemNameKey = _normalizeParticipantKey(p.name);
+                  if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
+                    p.connectionQuality = quality;
+                  }
+                }
+              }
+            });
+          }
+        })
         ..on<DataReceivedEvent>((event) {
           if (!widget.isGuru) {
             _recordTeacherHeartbeat();
@@ -2591,6 +2624,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         final isGuru = p.identity.startsWith('guru') || (!isSantri);
         if (widget.isGuru && isSantri) {
           _isRemoteSantriOnline = true;
+          _remoteConnectionQuality = p.connectionQuality;
           final sName = p.name.isNotEmpty ? p.name : 'Santri';
           final sId = p.identity;
           _upsertHalaqohParticipant(
@@ -2598,10 +2632,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             name: sName,
             joinedAt: DateTime.now(),
             isOnline: true,
+            connectionQuality: p.connectionQuality,
           );
           if (p.name.isNotEmpty) _remoteSantriName = p.name;
         } else if (!widget.isGuru && isGuru) {
           _isRemoteGuruLive = true;
+          _remoteConnectionQuality = p.connectionQuality;
           if (p.name.isNotEmpty) _remoteGuruName = p.name;
         }
         for (final pub in p.videoTrackPublications) {
@@ -3250,6 +3286,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                                                   fontSize: 10,
                                                   color: Colors.white54,
                                                 ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              _buildNetworkQualityIndicator(
+                                                quality: p.connectionQuality,
+                                                height: 9.5,
+                                                showLabel: true,
                                               ),
                                             ],
                                           ),
@@ -4750,6 +4792,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                         color: Colors.white,
                       ),
                     ),
+                    const SizedBox(width: 6),
+                    _buildNetworkQualityIndicator(
+                      quality: isSelf
+                          ? _localConnectionQuality
+                          : (isTeacher
+                              ? _remoteConnectionQuality
+                              : (_halaqohRoster[targetKey]?.connectionQuality ?? _remoteConnectionQuality)),
+                      height: isCompact ? 9 : 11,
+                    ),
                   ],
                 ),
               ),
@@ -4757,6 +4808,103 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildNetworkQualityIndicator({
+    required ConnectionQuality quality,
+    double height = 12.0,
+    bool showLabel = false,
+  }) {
+    Color activeColor;
+    int activeBars;
+    String label;
+
+    switch (quality) {
+      case ConnectionQuality.excellent:
+        activeColor = const Color(0xFF10B981);
+        activeBars = 3;
+        label = 'Bagus';
+        break;
+      case ConnectionQuality.good:
+        activeColor = const Color(0xFFF59E0B);
+        activeBars = 2;
+        label = 'Sedang';
+        break;
+      case ConnectionQuality.poor:
+        activeColor = const Color(0xFFEF4444);
+        activeBars = 1;
+        label = 'Lemah';
+        break;
+      case ConnectionQuality.lost:
+        activeColor = const Color(0xFFEF4444);
+        activeBars = 0;
+        label = 'Terputus';
+        break;
+      case ConnectionQuality.unknown:
+        activeColor = const Color(0xFF10B981);
+        activeBars = 3;
+        label = 'Stabil';
+        break;
+    }
+
+    final barWidth = (height * 0.24).clamp(2.0, 3.5);
+    final spacing = (height * 0.16).clamp(1.5, 2.5);
+
+    final barsWidget = Tooltip(
+      message: 'Kualitas Jaringan: $label',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Container(
+            width: barWidth,
+            height: height * 0.45,
+            decoration: BoxDecoration(
+              color: activeBars >= 1 ? activeColor : Colors.white24,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+          SizedBox(width: spacing),
+          Container(
+            width: barWidth,
+            height: height * 0.72,
+            decoration: BoxDecoration(
+              color: activeBars >= 2 ? activeColor : Colors.white24,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+          SizedBox(width: spacing),
+          Container(
+            width: barWidth,
+            height: height,
+            decoration: BoxDecoration(
+              color: activeBars >= 3 ? activeColor : Colors.white24,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!showLabel) {
+      return barsWidget;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        barsWidget,
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: (height * 0.9).clamp(9.5, 12.0),
+            fontWeight: FontWeight.w700,
+            color: activeColor,
+          ),
+        ),
+      ],
     );
   }
 
@@ -4819,15 +4967,31 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ),
               SizedBox(height: isCompact ? 4 : 8),
-              Text(
-                name,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: isCompact ? 11 : 14.5,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: isCompact ? 11 : 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _buildNetworkQualityIndicator(
+                    quality: isSelf
+                        ? _localConnectionQuality
+                        : (isTeacher
+                            ? _remoteConnectionQuality
+                            : (_halaqohRoster[_normalizeParticipantKey(_spotlightedStudentId ?? _spotlightedStudentName ?? name)]?.connectionQuality ?? _remoteConnectionQuality)),
+                    height: isCompact ? 10 : 13,
+                  ),
+                ],
               ),
               SizedBox(height: isCompact ? 1 : 3),
               Text(
