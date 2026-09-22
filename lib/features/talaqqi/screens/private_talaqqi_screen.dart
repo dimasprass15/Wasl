@@ -1408,7 +1408,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     final isDifferentPdf = _activePdf == null || _activePdf!.publicUrl != effectiveUrl || _activePdf!.id != effectiveId;
     final isDifferentSync = _pdfSyncState.currentPage != page ||
         _pdfSyncState.totalPages != total ||
-        _pdfSyncState.zoomScale != zoom ||
+        (_pdfSyncState.zoomScale - zoom).abs() > 0.01 ||
+        (_pdfSyncState.scrollRatioX - sx).abs() > 0.5 ||
+        (_pdfSyncState.scrollRatioY - sy).abs() > 0.5 ||
         _canvasMode != TalaqqiCanvasMode.pdf ||
         !_isMushafOpen;
 
@@ -1461,10 +1463,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     }
   }
 
+  int _lastSupabasePdfSyncTime = 0;
+
   void _onPdfSyncStateChanged(PdfSyncState state) {
+    final pageChanged = _pdfSyncState.currentPage != state.currentPage;
     setState(() => _pdfSyncState = state);
     if (widget.isGuru) {
-      _broadcastPdfSync();
+      final payload = {
+        '_event': 'pdf_sync',
+        ...state.toJson(),
+      };
+      _broadcastLivekitData(payload);
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (pageChanged || now - _lastSupabasePdfSyncTime > 5000) {
+        _lastSupabasePdfSyncTime = now;
+        SupabaseService.syncPdfState(
+          orgId: _effectiveOrgId,
+          pdfState: state.toJson(),
+        );
+      }
     }
   }
 

@@ -251,6 +251,86 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     );
   }
 
+  List<Widget> _buildPageOverlays(BuildContext context, Rect pageRect, PdfPage page, String pdfId) {
+    final pageNum = page.pageNumber;
+    final pageStrokes = widget.strokes
+        .where((s) => (s.pdfId == pdfId || s.pdfId == null) && (s.pageNumber == pageNum || s.pageNumber == null))
+        .toList();
+
+    final currentStrokeIsForThisPage = ((widget.currentStroke?.pdfId == pdfId || widget.currentStroke?.pdfId == null) &&
+            (widget.currentStroke?.pageNumber == pageNum || widget.currentStroke?.pageNumber == null))
+        ? widget.currentStroke
+        : null;
+
+    final laserIsForThisPage = (widget.laserData != null &&
+            widget.laserData!.isActive &&
+            (widget.laserData!.pdfId == pdfId || widget.laserData!.pdfId == null) &&
+            (widget.laserData!.pageNumber == pageNum || widget.laserData!.pageNumber == null))
+        ? widget.laserData
+        : null;
+
+    Widget canvasWidget = InteractiveDrawingCanvas(
+      strokes: pageStrokes,
+      currentStroke: currentStrokeIsForThisPage,
+      laserData: laserIsForThisPage,
+      isInteractive: widget.isTeacher && widget.isDrawingActive,
+      isVisible: true,
+      currentTool: widget.currentTool,
+      selectedColor: widget.selectedColor,
+      strokeWidth: widget.strokeWidth,
+      pageNumber: pageNum,
+      pdfId: pdfId,
+      onStrokeStart: widget.onStrokeStart,
+      onStrokeUpdate: widget.onStrokeUpdate,
+      onStrokeEnd: widget.onStrokeEnd,
+      onStrokeErased: widget.onStrokeErased,
+      onLaserPointerMoved: widget.onLaserPointerMoved,
+      onLaserPointerEnded: widget.onLaserPointerEnded,
+    );
+
+    if (widget.canvasUpdateNotifier != null) {
+      canvasWidget = ValueListenableBuilder<int>(
+        valueListenable: widget.canvasUpdateNotifier!,
+        builder: (context, _, __) {
+          final dynCurStroke = ((widget.currentStroke?.pdfId == pdfId || widget.currentStroke?.pdfId == null) &&
+                  (widget.currentStroke?.pageNumber == pageNum || widget.currentStroke?.pageNumber == null))
+              ? widget.currentStroke
+              : null;
+          final dynLaser = (widget.laserData != null &&
+                  widget.laserData!.isActive &&
+                  (widget.laserData!.pdfId == pdfId || widget.laserData!.pdfId == null) &&
+                  (widget.laserData!.pageNumber == pageNum || widget.laserData!.pageNumber == null))
+              ? widget.laserData
+              : null;
+          return InteractiveDrawingCanvas(
+            strokes: pageStrokes,
+            currentStroke: dynCurStroke,
+            laserData: dynLaser,
+            isInteractive: widget.isTeacher && widget.isDrawingActive,
+            isVisible: true,
+            currentTool: widget.currentTool,
+            selectedColor: widget.selectedColor,
+            strokeWidth: widget.strokeWidth,
+            pageNumber: pageNum,
+            pdfId: pdfId,
+            onStrokeStart: widget.onStrokeStart,
+            onStrokeUpdate: widget.onStrokeUpdate,
+            onStrokeEnd: widget.onStrokeEnd,
+            onStrokeErased: widget.onStrokeErased,
+            onLaserPointerMoved: widget.onLaserPointerMoved,
+            onLaserPointerEnded: widget.onLaserPointerEnded,
+          );
+        },
+      );
+    }
+
+    return [
+      Positioned.fill(
+        child: canvasWidget,
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final pdf = widget.activePdf;
@@ -286,85 +366,16 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       );
     }
 
-    final pdfId = pdf.id;
-    final pageStrokes = widget.strokes.where((s) => s.pdfId == pdfId && s.pageNumber == _currentPage).toList();
-
-    final currentStrokeIsForThisPage = (widget.currentStroke?.pdfId == pdfId && widget.currentStroke?.pageNumber == _currentPage)
-        ? widget.currentStroke
-        : null;
-
-    final laserIsForThisPage = (widget.laserData != null &&
-            widget.laserData!.isActive &&
-            widget.laserData!.pdfId == pdfId &&
-            widget.laserData!.pageNumber == _currentPage)
-        ? widget.laserData
-        : null;
-
     return Container(
       color: const Color(0xFF0F172A),
       child: Stack(
         children: [
-          // 1. PDF Viewer Layer (Diisolasi GPU Cache agar hemat baterai & tidak re-render saat coret)
+          // 1. PDF Viewer Layer dengan Kanvas Anotasi Melekat pada Setiap Halaman (pageOverlaysBuilder)
           Positioned.fill(
-            child: RepaintBoundary(
-              child: _buildPdfContent(pdf),
-            ),
+            child: _buildPdfContent(pdf),
           ),
 
-          // 2. Lapisan Anotasi Interaktif (Coretan & Laser terisolasi di layer GPU sendiri & Repaint Realtime)
-          if (widget.canvasUpdateNotifier != null)
-            Positioned.fill(
-              child: ValueListenableBuilder<int>(
-                valueListenable: widget.canvasUpdateNotifier!,
-                builder: (context, _, __) {
-                  return RepaintBoundary(
-                    child: InteractiveDrawingCanvas(
-                      strokes: pageStrokes,
-                      currentStroke: currentStrokeIsForThisPage,
-                      laserData: laserIsForThisPage,
-                      isInteractive: widget.isTeacher && widget.isDrawingActive,
-                      isVisible: true,
-                      currentTool: widget.currentTool,
-                      selectedColor: widget.selectedColor,
-                      strokeWidth: widget.strokeWidth,
-                      pageNumber: _currentPage,
-                      pdfId: pdfId,
-                      onStrokeStart: widget.onStrokeStart,
-                      onStrokeUpdate: widget.onStrokeUpdate,
-                      onStrokeEnd: widget.onStrokeEnd,
-                      onStrokeErased: widget.onStrokeErased,
-                      onLaserPointerMoved: widget.onLaserPointerMoved,
-                      onLaserPointerEnded: widget.onLaserPointerEnded,
-                    ),
-                  );
-                },
-              ),
-            )
-          else if (widget.isDrawingActive || pageStrokes.isNotEmpty || laserIsForThisPage != null)
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: InteractiveDrawingCanvas(
-                  strokes: pageStrokes,
-                  currentStroke: currentStrokeIsForThisPage,
-                  laserData: laserIsForThisPage,
-                  isInteractive: widget.isTeacher && widget.isDrawingActive,
-                  isVisible: true,
-                  currentTool: widget.currentTool,
-                  selectedColor: widget.selectedColor,
-                  strokeWidth: widget.strokeWidth,
-                  pageNumber: _currentPage,
-                  pdfId: pdfId,
-                  onStrokeStart: widget.onStrokeStart,
-                  onStrokeUpdate: widget.onStrokeUpdate,
-                  onStrokeEnd: widget.onStrokeEnd,
-                  onStrokeErased: widget.onStrokeErased,
-                  onLaserPointerMoved: widget.onLaserPointerMoved,
-                  onLaserPointerEnded: widget.onLaserPointerEnded,
-                ),
-              ),
-            ),
-
-          // 3. Header Bar / Top Status Bar
+          // 2. Header Bar / Top Status Bar
           Positioned(
             top: 12,
             left: 12,
@@ -457,7 +468,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             ),
           ),
 
-          // 4. Bottom Control Bar (Khusus Ustadz)
+          // 3. Bottom Control Bar (Khusus Ustadz)
           if (widget.isTeacher)
             Positioned(
               bottom: widget.bottomOffset ??
@@ -572,6 +583,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
         controller: _pdfController,
         params: PdfViewerParams(
           enableTextSelection: false,
+          pageOverlaysBuilder: (context, pageRect, page) =>
+              _buildPageOverlays(context, pageRect, page, pdf.id),
           panEnabled: allowPdfGestures,
           scaleEnabled: allowPdfGestures,
           maxScale: 3.5,
@@ -608,6 +621,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
         controller: _pdfController,
         params: PdfViewerParams(
           enableTextSelection: false,
+          pageOverlaysBuilder: (context, pageRect, page) =>
+              _buildPageOverlays(context, pageRect, page, pdf.id),
           panEnabled: allowPdfGestures,
           scaleEnabled: allowPdfGestures,
           maxScale: 3.5,
