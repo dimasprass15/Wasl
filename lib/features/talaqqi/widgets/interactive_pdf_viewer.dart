@@ -65,12 +65,43 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   late PdfViewerController _pdfController;
   int _currentPage = 1;
   int _totalPages = 1;
+  int _lastPanBroadcastTime = 0;
+  bool _isApplyingRemoteSync = false;
 
   @override
   void initState() {
     super.initState();
     _pdfController = PdfViewerController();
     _currentPage = widget.syncState.currentPage;
+    if (widget.isTeacher) {
+      _pdfController.addListener(_onTeacherPdfMoved);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.isTeacher) {
+      _pdfController.removeListener(_onTeacherPdfMoved);
+    }
+    super.dispose();
+  }
+
+  void _onTeacherPdfMoved() {
+    if (!widget.isTeacher || _isApplyingRemoteSync || !_pdfController.isReady) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastPanBroadcastTime < 35) return;
+
+    final center = _pdfController.centerPosition;
+    final zoom = _pdfController.currentZoom;
+    final page = _pdfController.pageNumber ?? _currentPage;
+
+    _lastPanBroadcastTime = now;
+    _notifySync(
+      page: page,
+      zoom: zoom,
+      sx: center.dx,
+      sy: center.dy,
+    );
   }
 
   @override
@@ -78,37 +109,54 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     super.didUpdateWidget(oldWidget);
 
     // Jika murid menerima update halaman atau zoom dari ustadz
-    if (!widget.isTeacher) {
-      if (widget.syncState.currentPage != oldWidget.syncState.currentPage) {
-        if (_pdfController.isReady && _currentPage != widget.syncState.currentPage) {
-          _pdfController.goToPage(pageNumber: widget.syncState.currentPage);
-          setState(() {
-            _currentPage = widget.syncState.currentPage;
-          });
+    if (!widget.isTeacher && _pdfController.isReady) {
+      _isApplyingRemoteSync = true;
+      try {
+        if (widget.syncState.currentPage != oldWidget.syncState.currentPage) {
+          if (_currentPage != widget.syncState.currentPage) {
+            _pdfController.goToPage(pageNumber: widget.syncState.currentPage);
+            setState(() {
+              _currentPage = widget.syncState.currentPage;
+            });
+          }
         }
-      }
-      if ((widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.02) {
-        if (_pdfController.isReady) {
-          _pdfController.setZoom(
-            _pdfController.centerPosition,
-            widget.syncState.zoomScale,
-          );
+
+        final zoomChanged = (widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.01;
+        final panChanged = (widget.syncState.scrollRatioX - oldWidget.syncState.scrollRatioX).abs() > 0.5 ||
+            (widget.syncState.scrollRatioY - oldWidget.syncState.scrollRatioY).abs() > 0.5;
+
+        if (zoomChanged || panChanged) {
+          final targetCenter = Offset(widget.syncState.scrollRatioX, widget.syncState.scrollRatioY);
+          if (widget.syncState.scrollRatioX != 0 || widget.syncState.scrollRatioY != 0) {
+            _pdfController.setZoom(
+              targetCenter,
+              widget.syncState.zoomScale,
+            );
+          } else {
+            _pdfController.setZoom(
+              _pdfController.centerPosition,
+              widget.syncState.zoomScale,
+            );
+          }
         }
+      } finally {
+        _isApplyingRemoteSync = false;
       }
     }
   }
 
   void _notifySync({int? page, double? zoom, double? sx, double? sy}) {
     if (!widget.isTeacher) return;
+    final center = _pdfController.isReady ? _pdfController.centerPosition : Offset.zero;
     final newState = widget.syncState.copyWith(
       activePdfId: widget.activePdf?.id,
       activePdfUrl: widget.activePdf?.publicUrl,
       activePdfName: widget.activePdf?.fileName,
       currentPage: page ?? _currentPage,
       totalPages: _totalPages,
-      zoomScale: zoom ?? widget.syncState.zoomScale,
-      scrollRatioX: sx ?? widget.syncState.scrollRatioX,
-      scrollRatioY: sy ?? widget.syncState.scrollRatioY,
+      zoomScale: zoom ?? (_pdfController.isReady ? _pdfController.currentZoom : widget.syncState.zoomScale),
+      scrollRatioX: sx ?? center.dx,
+      scrollRatioY: sy ?? center.dy,
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );
     widget.onSyncStateChanged?.call(newState);
@@ -238,6 +286,20 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       );
     }
 
+    final pdfId = pdf.id;
+    final pageStrokes = widget.strokes.where((s) => s.pdfId == pdfId && s.pageNumber == _currentPage).toList();
+
+    final currentStrokeIsForThisPage = (widget.currentStroke?.pdfId == pdfId && widget.currentStroke?.pageNumber == _currentPage)
+        ? widget.currentStroke
+        : null;
+
+    final laserIsForThisPage = (widget.laserData != null &&
+            widget.laserData!.isActive &&
+            widget.laserData!.pdfId == pdfId &&
+            widget.laserData!.pageNumber == _currentPage)
+        ? widget.laserData
+        : null;
+
     return Container(
       color: const Color(0xFF0F172A),
       child: Stack(
@@ -257,14 +319,16 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                 builder: (context, _, __) {
                   return RepaintBoundary(
                     child: InteractiveDrawingCanvas(
-                      strokes: widget.strokes,
-                      currentStroke: widget.currentStroke,
-                      laserData: widget.laserData,
+                      strokes: pageStrokes,
+                      currentStroke: currentStrokeIsForThisPage,
+                      laserData: laserIsForThisPage,
                       isInteractive: widget.isTeacher && widget.isDrawingActive,
                       isVisible: true,
                       currentTool: widget.currentTool,
                       selectedColor: widget.selectedColor,
                       strokeWidth: widget.strokeWidth,
+                      pageNumber: _currentPage,
+                      pdfId: pdfId,
                       onStrokeStart: widget.onStrokeStart,
                       onStrokeUpdate: widget.onStrokeUpdate,
                       onStrokeEnd: widget.onStrokeEnd,
@@ -276,18 +340,20 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                 },
               ),
             )
-          else if (widget.isDrawingActive || widget.strokes.isNotEmpty || widget.laserData != null)
+          else if (widget.isDrawingActive || pageStrokes.isNotEmpty || laserIsForThisPage != null)
             Positioned.fill(
               child: RepaintBoundary(
                 child: InteractiveDrawingCanvas(
-                  strokes: widget.strokes,
-                  currentStroke: widget.currentStroke,
-                  laserData: widget.laserData,
+                  strokes: pageStrokes,
+                  currentStroke: currentStrokeIsForThisPage,
+                  laserData: laserIsForThisPage,
                   isInteractive: widget.isTeacher && widget.isDrawingActive,
                   isVisible: true,
                   currentTool: widget.currentTool,
                   selectedColor: widget.selectedColor,
                   strokeWidth: widget.strokeWidth,
+                  pageNumber: _currentPage,
+                  pdfId: pdfId,
                   onStrokeStart: widget.onStrokeStart,
                   onStrokeUpdate: widget.onStrokeUpdate,
                   onStrokeEnd: widget.onStrokeEnd,

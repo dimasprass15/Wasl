@@ -16,6 +16,8 @@ class InteractiveDrawingCanvas extends StatelessWidget {
   final bool isVisible;
   final int? ayahNumber;
   final int? surahNumber;
+  final int? pageNumber;
+  final String? pdfId;
   final ValueChanged<DrawingStroke>? onStrokeStart;
   final ValueChanged<DrawingStroke>? onStrokeUpdate;
   final ValueChanged<DrawingStroke>? onStrokeEnd;
@@ -35,6 +37,8 @@ class InteractiveDrawingCanvas extends StatelessWidget {
     this.strokeWidth = 3.5,
     this.ayahNumber,
     this.surahNumber,
+    this.pageNumber,
+    this.pdfId,
     this.onStrokeStart,
     this.onStrokeUpdate,
     this.onStrokeEnd,
@@ -59,6 +63,8 @@ class InteractiveDrawingCanvas extends StatelessWidget {
         ny: normPoint.ny,
         ayahNumber: ayahNumber,
         surahNumber: surahNumber,
+        pageNumber: pageNumber,
+        pdfId: pdfId,
         isActive: true,
         colorValue: selectedColor.toARGB32(),
         timestamp: DateTime.now().millisecondsSinceEpoch,
@@ -78,6 +84,8 @@ class InteractiveDrawingCanvas extends StatelessWidget {
       toolType: currentTool,
       ayahNumber: ayahNumber,
       surahNumber: surahNumber,
+      pageNumber: pageNumber,
+      pdfId: pdfId,
     );
 
     onStrokeStart?.call(newStroke);
@@ -99,6 +107,8 @@ class InteractiveDrawingCanvas extends StatelessWidget {
         ny: normPoint.ny,
         ayahNumber: ayahNumber,
         surahNumber: surahNumber,
+        pageNumber: pageNumber,
+        pdfId: pdfId,
         isActive: true,
         colorValue: selectedColor.toARGB32(),
         timestamp: DateTime.now().millisecondsSinceEpoch,

@@ -50,12 +50,14 @@ class NormalizedPoint {
   }
 }
 
-/// Data posisi titik Laser Pointer Real-Time (Ter-normalisasi per-ayat)
+/// Data posisi titik Laser Pointer Real-Time (Ter-normalisasi per-ayat / per-halaman PDF)
 class LaserPointerData {
   final double nx;
   final double ny;
   final int? ayahNumber;
   final int? surahNumber;
+  final int? pageNumber;
+  final String? pdfId;
   final bool isActive;
   final int colorValue;
   final int timestamp;
@@ -65,6 +67,8 @@ class LaserPointerData {
     required this.ny,
     this.ayahNumber,
     this.surahNumber,
+    this.pageNumber,
+    this.pdfId,
     required this.isActive,
     this.colorValue = 0xFFFF2D55,
     required this.timestamp,
@@ -77,6 +81,8 @@ class LaserPointerData {
         'y': ny,
         if (ayahNumber != null) 'a': ayahNumber,
         if (surahNumber != null) 's': surahNumber,
+        if (pageNumber != null) 'p': pageNumber,
+        if (pdfId != null) 'pdf': pdfId,
         'act': isActive,
         'c': colorValue,
         't': timestamp,
@@ -88,9 +94,35 @@ class LaserPointerData {
       ny: (json['y'] as num).toDouble(),
       ayahNumber: json['a'] != null ? int.tryParse(json['a'].toString()) : null,
       surahNumber: json['s'] != null ? int.tryParse(json['s'].toString()) : null,
+      pageNumber: json['p'] != null ? int.tryParse(json['p'].toString()) : null,
+      pdfId: json['pdf'] as String?,
       isActive: json['act'] == true,
       colorValue: json['c'] as int? ?? 0xFFFF2D55,
       timestamp: json['t'] as int? ?? DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  LaserPointerData copyWith({
+    double? nx,
+    double? ny,
+    int? ayahNumber,
+    int? surahNumber,
+    int? pageNumber,
+    String? pdfId,
+    bool? isActive,
+    int? colorValue,
+    int? timestamp,
+  }) {
+    return LaserPointerData(
+      nx: nx ?? this.nx,
+      ny: ny ?? this.ny,
+      ayahNumber: ayahNumber ?? this.ayahNumber,
+      surahNumber: surahNumber ?? this.surahNumber,
+      pageNumber: pageNumber ?? this.pageNumber,
+      pdfId: pdfId ?? this.pdfId,
+      isActive: isActive ?? this.isActive,
+      colorValue: colorValue ?? this.colorValue,
+      timestamp: timestamp ?? this.timestamp,
     );
   }
 }
@@ -104,6 +136,8 @@ class DrawingStroke {
   final AnnotationToolType toolType;
   final int? ayahNumber;
   final int? surahNumber;
+  final int? pageNumber;
+  final String? pdfId;
 
   const DrawingStroke({
     required this.id,
@@ -113,6 +147,8 @@ class DrawingStroke {
     required this.toolType,
     this.ayahNumber,
     this.surahNumber,
+    this.pageNumber,
+    this.pdfId,
   });
 
   bool get isHighlighter => toolType == AnnotationToolType.highlighter;
@@ -129,6 +165,8 @@ class DrawingStroke {
         't': toolType.name,
         if (ayahNumber != null) 'a': ayahNumber,
         if (surahNumber != null) 's': surahNumber,
+        if (pageNumber != null) 'p': pageNumber,
+        if (pdfId != null) 'pdf': pdfId,
       };
 
   factory DrawingStroke.fromJson(Map<String, dynamic> json) {
@@ -154,6 +192,8 @@ class DrawingStroke {
       toolType: tool,
       ayahNumber: json['a'] != null ? int.tryParse(json['a'].toString()) : null,
       surahNumber: json['s'] != null ? int.tryParse(json['s'].toString()) : null,
+      pageNumber: json['p'] != null ? int.tryParse(json['p'].toString()) : null,
+      pdfId: json['pdf'] as String?,
     );
   }
 
@@ -165,6 +205,8 @@ class DrawingStroke {
     AnnotationToolType? toolType,
     int? ayahNumber,
     int? surahNumber,
+    int? pageNumber,
+    String? pdfId,
   }) {
     return DrawingStroke(
       id: id ?? this.id,
@@ -174,6 +216,8 @@ class DrawingStroke {
       toolType: toolType ?? this.toolType,
       ayahNumber: ayahNumber ?? this.ayahNumber,
       surahNumber: surahNumber ?? this.surahNumber,
+      pageNumber: pageNumber ?? this.pageNumber,
+      pdfId: pdfId ?? this.pdfId,
     );
   }
 }

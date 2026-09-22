@@ -1453,7 +1453,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         currentPage: 1,
         totalPages: 1,
       );
-      _drawingStrokes.clear();
       _currentDrawingStroke = null;
     });
 
@@ -1578,6 +1577,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           'y': _activeLaserData!.ny,
           if (_activeLaserData!.ayahNumber != null) 'a': _activeLaserData!.ayahNumber,
           if (_activeLaserData!.surahNumber != null) 's': _activeLaserData!.surahNumber,
+          if (_activeLaserData!.pageNumber != null) 'p': _activeLaserData!.pageNumber,
+          if (_activeLaserData!.pdfId != null) 'pdf': _activeLaserData!.pdfId,
           'c': _activeLaserData!.colorValue,
           't': DateTime.now().millisecondsSinceEpoch,
         });
@@ -1669,7 +1670,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     DrawingStroke? removed;
     setState(() {
       if (_canvasMode == TalaqqiCanvasMode.whiteboard) {
-        final index = _drawingStrokes.lastIndexWhere((s) => s.ayahNumber == null);
+        final index = _drawingStrokes.lastIndexWhere((s) => s.ayahNumber == null && s.pageNumber == null);
+        if (index != -1) {
+          removed = _drawingStrokes.removeAt(index);
+        }
+      } else if (_canvasMode == TalaqqiCanvasMode.pdf) {
+        final curPage = _pdfSyncState.currentPage;
+        final curPdfId = _activePdf?.id;
+        final index = _drawingStrokes.lastIndexWhere((s) => s.pdfId == curPdfId && s.pageNumber == curPage);
         if (index != -1) {
           removed = _drawingStrokes.removeAt(index);
         }
@@ -1699,7 +1707,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _onUserInteracted();
     setState(() {
       if (_canvasMode == TalaqqiCanvasMode.whiteboard) {
-        _drawingStrokes.removeWhere((s) => s.ayahNumber == null);
+        _drawingStrokes.removeWhere((s) => s.ayahNumber == null && s.pageNumber == null);
+      } else if (_canvasMode == TalaqqiCanvasMode.pdf) {
+        final curPage = _pdfSyncState.currentPage;
+        final curPdfId = _activePdf?.id;
+        _drawingStrokes.removeWhere((s) => s.pdfId == curPdfId && s.pageNumber == curPage);
       } else {
         _drawingStrokes.removeWhere((s) => s.surahNumber == _currentSurahNumber);
       }
@@ -5130,8 +5142,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   activeColor: _activeAnnotationColor,
                   canvasMode: _canvasMode,
                   canUndo: _canvasMode == TalaqqiCanvasMode.whiteboard
-                      ? _drawingStrokes.any((s) => s.ayahNumber == null)
-                      : _drawingStrokes.any((s) => s.surahNumber == _currentSurahNumber),
+                      ? _drawingStrokes.any((s) => s.ayahNumber == null && s.pageNumber == null)
+                      : (_canvasMode == TalaqqiCanvasMode.pdf
+                          ? _drawingStrokes.any((s) => s.pdfId == _activePdf?.id && s.pageNumber == _pdfSyncState.currentPage)
+                          : _drawingStrokes.any((s) => s.surahNumber == _currentSurahNumber)),
                   isDrawingActive: _isDrawingActive,
                   isStrokesVisible: _isStrokesVisible,
                   onToolChanged: (tool) =>
