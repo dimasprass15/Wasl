@@ -1962,15 +1962,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               // Langsung matikan kamera & mic di stream LiveKit lokal
               if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
                 unawaited(_livekitRoom!.localParticipant!.setCameraEnabled(false));
-                unawaited(_livekitRoom!.localParticipant!.setMicrophoneEnabled(
-                  false,
-                  audioCaptureOptions: const AudioCaptureOptions(
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                    stopAudioCaptureOnMute: false,
-                  ),
-                ));
+                unawaited(_livekitRoom!.localParticipant!.setMicrophoneEnabled(false));
               }
 
               // Broadcast status kamera & mic santri ke seluruh room
@@ -2021,15 +2013,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             if (_isMicOn) {
               setState(() => _isMicOn = false);
               if (_livekitRoom != null) {
-                _livekitRoom!.localParticipant?.setMicrophoneEnabled(
-                  false,
-                  audioCaptureOptions: const AudioCaptureOptions(
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                    stopAudioCaptureOnMute: false,
-                  ),
-                );
+                _livekitRoom!.localParticipant?.setMicrophoneEnabled(false);
               }
             }
             if (mounted) {
@@ -2242,6 +2226,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       }
 
       _livekitRoom = room;
+      if (mounted) {
+        setState(() {
+          _isLivekitConnected = true;
+        });
+      }
       _livekitListener = room.createListener();
 
       _livekitListener!
@@ -2612,15 +2601,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
       if (_isMicOn) {
         try {
-          await room.localParticipant?.setMicrophoneEnabled(
-            true,
-            audioCaptureOptions: const AudioCaptureOptions(
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-              stopAudioCaptureOnMute: false,
-            ),
-          );
+          await room.localParticipant?.setMicrophoneEnabled(true);
         } catch (e) {
           debugPrint('[Wasl LiveKit] Auto-publish mic error: $e');
         }
@@ -2662,9 +2643,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         }
       }
 
-      setState(() {
-        _isLivekitConnected = true;
-      });
+      if (mounted) {
+        setState(() {
+          _isLivekitConnected = true;
+        });
+      }
       debugPrint('[Wasl LiveKit] Terhubung ke LiveKit Room: $roomName');
     } catch (e) {
       debugPrint('[Wasl LiveKit] Koneksi LiveKit gagal: $e');
@@ -2770,15 +2753,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
     try {
       if (_livekitRoom != null) {
-        await _livekitRoom!.localParticipant?.setMicrophoneEnabled(
-          nextState,
-          audioCaptureOptions: const AudioCaptureOptions(
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            stopAudioCaptureOnMute: false,
-          ),
-        );
+        await _livekitRoom!.localParticipant?.setMicrophoneEnabled(nextState);
       }
       setState(() => _isMicOn = nextState);
 
