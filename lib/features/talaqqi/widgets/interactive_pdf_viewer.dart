@@ -1,34 +1,20 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
-import '../models/annotation_model.dart';
 import '../models/pdf_session_model.dart';
-import 'interactive_drawing_canvas.dart';
 
-/// Widget Viewer PDF Interaktif dengan Lapisan Anotasi & Sinkronisasi Real-Time
+/// Widget Viewer PDF Interaktif Khusus Dokumen & Kitab Tanpa Anotasi
+/// Dilengkapi Sinkronisasi Real-Time Halaman & Zoom antara Guru dan Peserta
 class InteractivePdfViewer extends StatefulWidget {
   final List<SessionPdfItem> pdfList;
   final SessionPdfItem? activePdf;
   final bool isTeacher;
   final PdfSyncState syncState;
-  final List<DrawingStroke> strokes;
-  final DrawingStroke? currentStroke;
-  final LaserPointerData? laserData;
-  final AnnotationToolType currentTool;
-  final Color selectedColor;
-  final double strokeWidth;
-  final bool isDrawingActive;
-  final ValueNotifier<int>? canvasUpdateNotifier;
   final double? bottomOffset;
 
-  // Callback dari Ustadz
+  // Callbacks
   final ValueChanged<SessionPdfItem>? onPdfSwitched;
   final ValueChanged<PdfSyncState>? onSyncStateChanged;
-  final ValueChanged<DrawingStroke>? onStrokeStart;
-  final ValueChanged<DrawingStroke>? onStrokeUpdate;
-  final ValueChanged<DrawingStroke>? onStrokeEnd;
-  final ValueChanged<String>? onStrokeErased;
-  final ValueChanged<LaserPointerData>? onLaserPointerMoved;
-  final VoidCallback? onLaserPointerEnded;
   final VoidCallback? onClosePdf;
 
   const InteractivePdfViewer({
@@ -37,23 +23,9 @@ class InteractivePdfViewer extends StatefulWidget {
     required this.activePdf,
     required this.isTeacher,
     required this.syncState,
-    required this.strokes,
-    this.currentStroke,
-    this.laserData,
-    this.currentTool = AnnotationToolType.pen,
-    this.selectedColor = const Color(0xFFF59E0B),
-    this.strokeWidth = 3.5,
-    this.isDrawingActive = true,
-    this.canvasUpdateNotifier,
     this.bottomOffset,
     this.onPdfSwitched,
     this.onSyncStateChanged,
-    this.onStrokeStart,
-    this.onStrokeUpdate,
-    this.onStrokeEnd,
-    this.onStrokeErased,
-    this.onLaserPointerMoved,
-    this.onLaserPointerEnded,
     this.onClosePdf,
   });
 
@@ -65,19 +37,59 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   late PdfViewerController _pdfController;
   int _currentPage = 1;
   int _totalPages = 1;
+  double _currentZoom = 1.0;
+  double _lastBroadcastedZoom = 1.0;
+  Timer? _zoomDebounceTimer;
 
   @override
   void initState() {
     super.initState();
     _pdfController = PdfViewerController();
     _currentPage = widget.syncState.currentPage;
+    _currentZoom = widget.syncState.zoomScale;
+    _lastBroadcastedZoom = widget.syncState.zoomScale;
+
+    if (widget.isTeacher) {
+      _pdfController.addListener(_onTeacherControllerChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _zoomDebounceTimer?.cancel();
+    if (widget.isTeacher) {
+      _pdfController.removeListener(_onTeacherControllerChanged);
+    }
+    super.dispose();
+  }
+
+  void _onTeacherControllerChanged() {
+    if (!mounted || !widget.isTeacher || !_pdfController.isReady) return;
+
+    final zoom = _pdfController.currentZoom;
+    if ((zoom - _currentZoom).abs() > 0.01) {
+      setState(() {
+        _currentZoom = zoom;
+      });
+    }
+
+    // Debounce broadcast zoom ke peserta agar irit bandwidth LiveKit & Supabase
+    if ((zoom - _lastBroadcastedZoom).abs() > 0.03) {
+      _zoomDebounceTimer?.cancel();
+      _zoomDebounceTimer = Timer(const Duration(milliseconds: 80), () {
+        if (mounted && (zoom - _lastBroadcastedZoom).abs() > 0.02) {
+          _lastBroadcastedZoom = zoom;
+          _notifySync(zoom: zoom);
+        }
+      });
+    }
   }
 
   @override
   void didUpdateWidget(covariant InteractivePdfViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Jika murid menerima update halaman atau zoom dari ustadz
+    // Murid menerima pembaruan sinkronisasi halaman atau zoom dari guru
     if (!widget.isTeacher) {
       if (widget.syncState.currentPage != oldWidget.syncState.currentPage) {
         if (_pdfController.isReady && _currentPage != widget.syncState.currentPage) {
@@ -87,12 +99,17 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           });
         }
       }
-      if ((widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.02) {
+
+      final zoomDiff = (widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs();
+      if (zoomDiff > 0.02) {
         if (_pdfController.isReady) {
           _pdfController.setZoom(
             _pdfController.centerPosition,
             widget.syncState.zoomScale,
           );
+          setState(() {
+            _currentZoom = widget.syncState.zoomScale;
+          });
         }
       }
     }
@@ -106,12 +123,22 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       activePdfName: widget.activePdf?.fileName,
       currentPage: page ?? _currentPage,
       totalPages: _totalPages,
-      zoomScale: zoom ?? widget.syncState.zoomScale,
+      zoomScale: zoom ?? _currentZoom,
       scrollRatioX: sx ?? widget.syncState.scrollRatioX,
       scrollRatioY: sy ?? widget.syncState.scrollRatioY,
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );
     widget.onSyncStateChanged?.call(newState);
+  }
+
+  void _applyZoom(double targetZoom) {
+    final clamped = targetZoom.clamp(0.6, 4.0);
+    _pdfController.setZoom(_pdfController.centerPosition, clamped);
+    setState(() {
+      _currentZoom = clamped;
+      _lastBroadcastedZoom = clamped;
+    });
+    _notifySync(zoom: clamped);
   }
 
   void _showKitabSelectionModal() {
@@ -238,80 +265,38 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       );
     }
 
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+
     return Container(
       color: const Color(0xFF0F172A),
       child: Stack(
         children: [
-          // 1. PDF Viewer Layer (Diisolasi GPU Cache agar hemat baterai & tidak re-render saat coret)
+          // 1. PDF Content Layer yang Menyesuaikan Proporsi Layar Murid & Guru
           Positioned.fill(
-            child: RepaintBoundary(
-              child: _buildPdfContent(pdf),
+            child: Center(
+              child: Container(
+                constraints: BoxConstraints(
+                  maxWidth: isLandscape ? 860 : double.infinity,
+                ),
+                child: _buildPdfContent(pdf),
+              ),
             ),
           ),
 
-          // 2. Lapisan Anotasi Interaktif (Coretan & Laser terisolasi di layer GPU sendiri & Repaint Realtime)
-          if (widget.canvasUpdateNotifier != null)
-            Positioned.fill(
-              child: ValueListenableBuilder<int>(
-                valueListenable: widget.canvasUpdateNotifier!,
-                builder: (context, _, __) {
-                  return RepaintBoundary(
-                    child: InteractiveDrawingCanvas(
-                      strokes: widget.strokes,
-                      currentStroke: widget.currentStroke,
-                      laserData: widget.laserData,
-                      isInteractive: widget.isTeacher && widget.isDrawingActive,
-                      isVisible: true,
-                      currentTool: widget.currentTool,
-                      selectedColor: widget.selectedColor,
-                      strokeWidth: widget.strokeWidth,
-                      onStrokeStart: widget.onStrokeStart,
-                      onStrokeUpdate: widget.onStrokeUpdate,
-                      onStrokeEnd: widget.onStrokeEnd,
-                      onStrokeErased: widget.onStrokeErased,
-                      onLaserPointerMoved: widget.onLaserPointerMoved,
-                      onLaserPointerEnded: widget.onLaserPointerEnded,
-                    ),
-                  );
-                },
-              ),
-            )
-          else if (widget.isDrawingActive || widget.strokes.isNotEmpty || widget.laserData != null)
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: InteractiveDrawingCanvas(
-                  strokes: widget.strokes,
-                  currentStroke: widget.currentStroke,
-                  laserData: widget.laserData,
-                  isInteractive: widget.isTeacher && widget.isDrawingActive,
-                  isVisible: true,
-                  currentTool: widget.currentTool,
-                  selectedColor: widget.selectedColor,
-                  strokeWidth: widget.strokeWidth,
-                  onStrokeStart: widget.onStrokeStart,
-                  onStrokeUpdate: widget.onStrokeUpdate,
-                  onStrokeEnd: widget.onStrokeEnd,
-                  onStrokeErased: widget.onStrokeErased,
-                  onLaserPointerMoved: widget.onLaserPointerMoved,
-                  onLaserPointerEnded: widget.onLaserPointerEnded,
-                ),
-              ),
-            ),
-
-          // 3. Header Bar / Top Status Bar
+          // 2. Header Bar / Top Status Bar
           Positioned(
             top: 12,
             left: 12,
             right: 12,
             child: Row(
               children: [
-                // Info Kitab + Switcher Button jika > 1 PDF
+                // Info Kitab + Tombol Switcher jika > 1 PDF
                 GestureDetector(
                   onTap: widget.isTeacher && widget.pdfList.length > 1 ? _showKitabSelectionModal : null,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B).withValues(alpha: 0.9),
+                      color: const Color(0xFF1E293B).withValues(alpha: 0.92),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
                         color: widget.pdfList.length > 1 ? const Color(0xFF38BDF8) : Colors.white24,
@@ -319,7 +304,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.3),
+                          color: Colors.black.withValues(alpha: 0.35),
                           blurRadius: 8,
                           offset: const Offset(0, 2),
                         ),
@@ -367,22 +352,29 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
 
                 const Spacer(),
 
-                // Mode Indicator untuk Santri
+                // Status Indicator untuk Santri (Menampilkan info sync halaman & zoom)
                 if (!widget.isTeacher)
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0D9488).withValues(alpha: 0.85),
+                      color: const Color(0xFF0D9488).withValues(alpha: 0.90),
                       borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.3),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.lock_outline_rounded, color: Colors.white, size: 14),
-                        const SizedBox(width: 4),
+                        const Icon(Icons.sync_rounded, color: Colors.white, size: 14),
+                        const SizedBox(width: 6),
                         Text(
-                          'Mengikuti Ustadz (Halaman $_currentPage)',
-                          style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                          'Sinkron Ustadz • Hal. $_currentPage • ${(_currentZoom * 100).toInt()}%',
+                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
                         ),
                       ],
                     ),
@@ -391,24 +383,23 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             ),
           ),
 
-          // 4. Bottom Control Bar (Khusus Ustadz)
+          // 3. Bottom Control Bar (Khusus Guru: Navigasi Halaman, Zoom In/Out & Reset)
           if (widget.isTeacher)
             Positioned(
-              bottom: widget.bottomOffset ??
-                  (MediaQuery.of(context).orientation == Orientation.landscape ? 68.0 : 80.0),
+              bottom: widget.bottomOffset ?? (isLandscape ? 68.0 : 80.0),
               left: 0,
               right: 0,
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                   decoration: BoxDecoration(
                     color: const Color(0xFF1E293B).withValues(alpha: 0.95),
                     borderRadius: BorderRadius.circular(30),
                     border: Border.all(color: Colors.white24, width: 1),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        blurRadius: 12,
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 14,
                         offset: const Offset(0, 4),
                       ),
                     ],
@@ -416,7 +407,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Prev Page
+                      // Halaman Sebelumnya
                       IconButton(
                         icon: const Icon(Icons.arrow_back_ios_rounded, color: Colors.white, size: 18),
                         tooltip: 'Halaman Sebelumnya',
@@ -430,9 +421,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                             : null,
                       ),
 
-                      // Page Indicator
+                      // Indikator Halaman
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Text(
                           '$_currentPage / $_totalPages',
                           style: const TextStyle(
@@ -443,7 +434,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         ),
                       ),
 
-                      // Next Page
+                      // Halaman Selanjutnya
                       IconButton(
                         icon: const Icon(Icons.arrow_forward_ios_rounded, color: Colors.white, size: 18),
                         tooltip: 'Halaman Selanjutnya',
@@ -461,29 +452,38 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         height: 20,
                         width: 1,
                         color: Colors.white24,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        margin: const EdgeInsets.symmetric(horizontal: 6),
                       ),
 
                       // Zoom Out
                       IconButton(
                         icon: const Icon(Icons.zoom_out, color: Colors.white70, size: 20),
-                        tooltip: 'Perkecil',
-                        onPressed: () {
-                          final targetZoom = (_pdfController.currentZoom / 1.25).clamp(0.8, 3.5);
-                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                          _notifySync(zoom: targetZoom);
-                        },
+                        tooltip: 'Perkecil (-)',
+                        onPressed: () => _applyZoom(_pdfController.currentZoom / 1.2),
+                      ),
+
+                      // Zoom Percentage / Reset Button
+                      InkWell(
+                        onTap: () => _applyZoom(1.0),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Text(
+                            '${(_currentZoom * 100).toInt()}%',
+                            style: TextStyle(
+                              color: (_currentZoom - 1.0).abs() > 0.05 ? const Color(0xFF38BDF8) : Colors.white70,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
                       ),
 
                       // Zoom In
                       IconButton(
                         icon: const Icon(Icons.zoom_in, color: Colors.white, size: 20),
-                        tooltip: 'Perbesar',
-                        onPressed: () {
-                          final targetZoom = (_pdfController.currentZoom * 1.25).clamp(0.8, 3.5);
-                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                          _notifySync(zoom: targetZoom);
-                        },
+                        tooltip: 'Perbesar (+)',
+                        onPressed: () => _applyZoom(_pdfController.currentZoom * 1.2),
                       ),
                     ],
                   ),
@@ -496,8 +496,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   }
 
   Widget _buildPdfContent(SessionPdfItem pdf) {
-    final allowPdfGestures = !widget.isDrawingActive;
-
+    // Pada murid maupun guru, gesture pan dan scale aktif, dengan sync otomatis dari guru
     if (pdf.localBytes != null && pdf.localBytes!.isNotEmpty) {
       return PdfViewer.data(
         pdf.localBytes!,
@@ -506,21 +505,21 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
         controller: _pdfController,
         params: PdfViewerParams(
           enableTextSelection: false,
-          panEnabled: allowPdfGestures,
-          scaleEnabled: allowPdfGestures,
-          maxScale: 3.5,
-          minScale: 0.8,
+          panEnabled: true,
+          scaleEnabled: widget.isTeacher,
+          maxScale: 4.0,
+          minScale: 0.6,
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
             });
             if (widget.isTeacher) {
-              _notifySync(page: _currentPage);
+              _notifySync(page: _currentPage, zoom: controller.currentZoom);
             } else {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
               }
-              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
+              if ((widget.syncState.zoomScale - 1.0).abs() > 0.05) {
                 controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
               }
             }
@@ -528,7 +527,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           onPageChanged: (page) {
             if (page != null && page != _currentPage) {
               setState(() => _currentPage = page);
-              _notifySync(page: page);
+              if (widget.isTeacher) {
+                _notifySync(page: page);
+              }
             }
           },
         ),
@@ -542,21 +543,21 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
         controller: _pdfController,
         params: PdfViewerParams(
           enableTextSelection: false,
-          panEnabled: allowPdfGestures,
-          scaleEnabled: allowPdfGestures,
-          maxScale: 3.5,
-          minScale: 0.8,
+          panEnabled: true,
+          scaleEnabled: widget.isTeacher,
+          maxScale: 4.0,
+          minScale: 0.6,
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
             });
             if (widget.isTeacher) {
-              _notifySync(page: _currentPage);
+              _notifySync(page: _currentPage, zoom: controller.currentZoom);
             } else {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
               }
-              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
+              if ((widget.syncState.zoomScale - 1.0).abs() > 0.05) {
                 controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
               }
             }
@@ -564,7 +565,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           onPageChanged: (page) {
             if (page != null && page != _currentPage) {
               setState(() => _currentPage = page);
-              _notifySync(page: page);
+              if (widget.isTeacher) {
+                _notifySync(page: page);
+              }
             }
           },
         ),
