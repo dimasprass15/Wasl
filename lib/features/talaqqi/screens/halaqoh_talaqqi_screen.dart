@@ -858,14 +858,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         },
       );
 
-      // 2. Cek apakah ada sesi aktif di database agar tidak salah menimpa mode halaqoh
-      final existingSession = await SupabaseService.fetchActiveSession(_effectiveOrgId);
-      if (existingSession != null && existingSession['is_live'] == true) {
-        final existingType = existingSession['class_type'] as String?;
-        if (existingType != null && existingType.isNotEmpty) {
-          _effectiveClassType = existingType;
-        }
-      }
+      // 2. Pastikan mode halaqoh tetap konsisten dan tidak tertimpa oleh sesi sebelumnya
+      _effectiveClassType = 'halaqoh';
 
       // Publikasikan status Live Guru
       await SupabaseService.setTalaqqiSessionState(
@@ -1980,7 +1974,6 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
               _spotlightedStudentName = null;
               _isRemoteSantriCameraOn = false;
               _isRemoteSantriMicOn = false;
-              _studentRemoteVideoTracks.clear();
               if (widget.isGuru) {
                 _remoteVideoTrack = null;
               }
@@ -2266,31 +2259,23 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         return;
       }
 
-      // Private 1-on-1 Gating Check: Hanya 1 santri yang diperbolehkan di dalam kelas private
-      if (widget.classType == 'private' && !widget.isGuru) {
+      // Halaqoh Capacity Gating: Maksimal 10 santri di dalam ruang halaqoh
+      if (!widget.isGuru) {
         final existingSantri = room.remoteParticipants.values.where((p) =>
-            p.identity.startsWith('santri') &&
+            _isSantriParticipant(p) &&
             p.identity != identity &&
-            p.name.trim().toLowerCase() != widget.santriName.trim().toLowerCase()
+            _normalizeParticipantKey(p.name) != _normalizeParticipantKey(widget.santriName)
         ).toList();
 
-        if (existingSantri.isNotEmpty) {
-          final occName = existingSantri.first.name.isNotEmpty ? existingSantri.first.name : 'santri lain';
-          debugPrint('[Wasl Private Gating] Room is occupied by: $occName. Rejecting second student.');
+        if (existingSantri.length >= 10) {
+          debugPrint('[Wasl Halaqoh Gating] Room is at maximum capacity (10 students). Rejecting incoming student.');
           await room.disconnect();
           await room.dispose();
           if (mounted) {
-            _showPrivateRoomOccupiedDialog(occName);
+            _showHalaqohRoomFullDialog();
           }
           return;
         }
-
-        // Tandai di database Supabase bahwa santri ini sedang menempati ruang private
-        SupabaseService.updateSessionOccupied(
-          orgId: effectiveOrgId,
-          isOccupied: true,
-          studentName: widget.santriName,
-        );
       }
 
       _livekitRoom = room;
@@ -2616,6 +2601,15 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                   'all_strokes': _drawingStrokes.map((s) => s.toJson()).toList(),
                 });
               }
+              // Sinkronisasi santri yang sedang tilawah kepada santri yang baru bergabung (late joiner)
+              if (_spotlightedStudentId != null) {
+                _broadcastLivekitData({
+                  '_event': 'halaqoh_spotlight',
+                  'action': 'start',
+                  'target_id': _spotlightedStudentId,
+                  'target_name': _spotlightedStudentName,
+                });
+              }
             } else if (!widget.isGuru) {
               _broadcastLivekitData({
                 '_event': 'student_interaction',
@@ -2632,8 +2626,12 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
           if (mounted) {
             setState(() {
               if (widget.isGuru) {
+                final isSpotlightedDisconnected = _spotlightedStudentId != null &&
+                    (_normalizeParticipantKey(_spotlightedStudentId!) == _normalizeParticipantKey(event.participant.identity) ||
+                     _normalizeParticipantKey(_spotlightedStudentId!) == _normalizeParticipantKey(event.participant.name));
+
                 _removeHalaqohParticipant(event.participant.identity);
-                if (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == _normalizeParticipantKey(event.participant.identity)) {
+                if (isSpotlightedDisconnected) {
                   _spotlightedStudentId = null;
                   _spotlightedStudentName = null;
                 }
@@ -2642,6 +2640,20 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 if (!hasSantri) {
                   _isRemoteSantriCameraOn = false;
                   _remoteVideoTrack = null;
+                }
+
+                if (isSpotlightedDisconnected) {
+                  _broadcastLivekitData({
+                    '_event': 'halaqoh_spotlight',
+                    'action': 'end',
+                    'target_id': event.participant.identity,
+                    'target_name': event.participant.name,
+                  });
+                  SupabaseService.updateSessionSpotlight(
+                    orgId: _effectiveOrgId,
+                    spotlightedStudentId: null,
+                    spotlightedStudentName: null,
+                  );
                 }
               } else {
                 final isGuruDisconnected = _isGuruParticipant(event.participant);
@@ -3026,7 +3038,6 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         _isRemoteSantriCameraOn = false;
         _isRemoteSantriMicOn = false;
         _remoteVideoTrack = null;
-        _studentRemoteVideoTracks.clear();
         for (final p in _halaqohRoster.values) {
           p.isSpotlighted = false;
         }
@@ -3473,7 +3484,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     return '$minutes:$seconds';
   }
 
-  void _showPrivateRoomOccupiedDialog(String studentName) {
+  void _showHalaqohRoomFullDialog() {
     if (!mounted) return;
     showDialog(
       context: context,
@@ -3492,12 +3503,12 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.lock_clock_rounded, color: Color(0xFFF59E0B), size: 24),
+              child: const Icon(Icons.groups_rounded, color: Color(0xFFF59E0B), size: 24),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Sesi Privat Sedang Berlangsung',
+                'Kapasitas Kelas Penuh',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -3508,7 +3519,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
           ],
         ),
         content: Text(
-          'Ustadz ${widget.guruName} saat ini sedang menyimak $studentName secara 1-on-1. Mohon menunggu giliran Anda hingga sesi santri sebelumnya selesai.',
+          'Kelas Halaqoh Ustadz ${widget.guruName} saat ini telah mencapai kapasitas maksimal (10 Santri). Mohon menunggu hingga ada santri yang menyelesaikan sesi.',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 13,
             color: Colors.white70,
@@ -4613,14 +4624,13 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
       }
       return widget.guruName.trim().isNotEmpty ? widget.guruName : 'Ustadz Pengampu';
     } else {
-      if (widget.classType == 'private') {
-        return !widget.isGuru ? widget.santriName : _remoteSantriName;
-      } else {
-        if (!widget.isGuru && _isSpotlightedByTeacher) {
-          return widget.santriName;
-        }
-        return _spotlightedStudentName ?? 'Santri';
+      if (!widget.isGuru && _isSpotlightedByTeacher) {
+        return widget.santriName;
       }
+      if (_spotlightedStudentName != null && _spotlightedStudentName!.isNotEmpty) {
+        return _spotlightedStudentName!;
+      }
+      return 'Santri Menyimak';
     }
   }
 
@@ -4734,11 +4744,15 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          isTeacher ? 'Ustadz' : (widget.classType == 'halaqoh' ? 'Santri Tilawah' : 'Santri'),
+                          isTeacher
+                              ? 'Ustadz'
+                              : (_spotlightedStudentId != null ? 'Santri Tilawah' : 'Mode Menyimak'),
                           style: GoogleFonts.plusJakartaSans(
                             fontSize: isCompact ? 9.5 : 11,
                             fontWeight: FontWeight.w800,
-                            color: isTeacher ? AppColors.brandGold : AppColors.brandMint,
+                            color: isTeacher
+                                ? AppColors.brandGold
+                                : (_spotlightedStudentId != null ? AppColors.brandMint : const Color(0xFF94A3B8)),
                           ),
                         ),
                       ],
@@ -5070,15 +5084,17 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                                 : (_isRemoteGuruLive
                                     ? (_isRemoteGuruCameraOn ? 'Kamera Aktif' : 'Audio Live')
                                     : 'Menunggu Ustadz...')))
-                        : (widget.classType == 'halaqoh'
-                            ? (_spotlightedStudentId != null ? 'Giliran Tilawah' : 'Menyimak')
-                            : (_isRemoteSantriOnline
-                                ? (_isRemoteSantriCameraOn ? 'Kamera Aktif' : 'Santri Terhubung')
-                                : 'Menunggu Santri...'))),
+                        : (_spotlightedStudentId != null
+                            ? 'Sedang Tilawah'
+                            : 'Menyimak Ustadz')),
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: isCompact ? 9.5 : 11,
                   fontWeight: isReconnecting ? FontWeight.w800 : FontWeight.w600,
-                  color: isReconnecting ? const Color(0xFFFBBF24) : primaryColor,
+                  color: isReconnecting
+                      ? const Color(0xFFFBBF24)
+                      : (_spotlightedStudentId == null && !isTeacher && !isSelf
+                          ? const Color(0xFF94A3B8)
+                          : primaryColor),
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

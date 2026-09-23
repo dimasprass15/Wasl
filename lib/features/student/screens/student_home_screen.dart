@@ -505,6 +505,72 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
+  void _showHalaqohRoomFullInfo() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.3)),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.groups_rounded, color: Color(0xFFF59E0B), size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Kapasitas Kelas Penuh',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white : AppColors.brandDarkNavy,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Kelas Halaqoh Ustadz $_activeTeacherName saat ini telah mencapai batas maksimal (10 Santri). Mohon menunggu hingga ada santri yang menyelesaikan sesi.',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 13,
+            color: isDark ? Colors.white70 : AppColors.textSecondary,
+            height: 1.5,
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandOceanic,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              child: Text(
+                'Mengerti',
+                style: GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _toggleJoinSession() async {
     if (!_isTeacherLive) return;
 
@@ -517,6 +583,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
     if (isPrivateOccupied) {
       _showRoomOccupiedInfo();
+      return;
+    }
+
+    final isHalaqohFull = isHalaqoh && _activeStudentCount >= 10;
+    if (isHalaqohFull) {
+      _showHalaqohRoomFullInfo();
       return;
     }
 
