@@ -83,7 +83,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   bool _isGuruParticipant(Participant p) {
     final ident = p.identity.toLowerCase();
-    if (ident.startsWith('guru')) return true;
+    if (ident.startsWith('guru') || ident.contains('guru')) return true;
     final pName = _normalizeParticipantKey(p.name);
     final guruNameKey = _normalizeParticipantKey(widget.guruName);
     final remoteGuruNameKey = _normalizeParticipantKey(_remoteGuruName);
@@ -93,21 +93,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     if (remoteGuruNameKey.isNotEmpty && (pName == remoteGuruNameKey || pName.contains(remoteGuruNameKey) || remoteGuruNameKey.contains(pName))) {
       return true;
     }
-    if (ident.startsWith('santri')) return false;
-    if (_halaqohRoster.containsKey(_normalizeParticipantKey(p.identity)) ||
-        _halaqohRoster.containsKey(_normalizeParticipantKey(p.name))) {
-      return false;
-    }
-    return !ident.startsWith('santri');
+    return false;
   }
 
   bool _isSantriParticipant(Participant p) {
-    final ident = p.identity.toLowerCase();
-    if (ident.startsWith('santri')) return true;
-    if (_halaqohRoster.containsKey(_normalizeParticipantKey(p.identity)) ||
-        _halaqohRoster.containsKey(_normalizeParticipantKey(p.name))) {
-      return true;
-    }
     return !_isGuruParticipant(p);
   }
 
@@ -1046,15 +1035,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             String? newSpotId = _spotlightedStudentId;
             String? newSpotName = _spotlightedStudentName;
             
-            // Fix Camera Flicker: Hanya Guru yang sinkronisasi spotlight dari Supabase.
-            // Santri murni mengandalkan LiveKit Data Channel (WebRTC) yang real-time
-            // untuk mencegah race-condition di mana Supabase mengirim state usang (null)
-            // beberapa milidetik setelah LiveKit menyalakan kamera.
-            if (widget.isGuru && widget.classType == 'halaqoh') {
-              final spotIdRaw = data['spotlighted_student_id'];
-              final spotNameRaw = data['spotlighted_student_name'];
-              newSpotId = (spotIdRaw is String && spotIdRaw.trim().isNotEmpty) ? spotIdRaw.trim() : null;
-              newSpotName = (spotNameRaw is String && spotNameRaw.trim().isNotEmpty) ? spotNameRaw.trim() : null;
+            if (widget.classType == 'halaqoh') {
+              if (data.containsKey('spotlighted_student_id') || data.containsKey('spotlighted_student_name')) {
+                final spotIdRaw = data['spotlighted_student_id'];
+                final spotNameRaw = data['spotlighted_student_name'];
+                newSpotId = (spotIdRaw is String && spotIdRaw.trim().isNotEmpty) ? spotIdRaw.trim() : null;
+                newSpotName = (spotNameRaw is String && spotNameRaw.trim().isNotEmpty) ? spotNameRaw.trim() : null;
+              }
             }
 
             if (_remoteGuruName != newTeacherName ||
@@ -1075,6 +1062,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                         _normalizeParticipantKey(_spotlightedStudentName!) == myKey) ||
                     (_spotlightedStudentId != null &&
                         _normalizeParticipantKey(_spotlightedStudentId!) == myKey);
+
+                if (newSpotId == null && newSpotName == null && !widget.isGuru) {
+                  _isRemoteSantriCameraOn = false;
+                  _isRemoteSantriMicOn = false;
+                  _studentRemoteVideoTracks.clear();
+                  for (final p in _halaqohRoster.values) {
+                    p.isSpotlighted = false;
+                  }
+                }
               });
             }
 
@@ -4508,7 +4504,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         return getLocalVideoTrack();
       } else {
         // Santri mencari VideoTrack milik Ustadz (Guru)
-        if (!_isRemoteGuruCameraOn) return null;
         if (_livekitRoom != null) {
           for (final p in _livekitRoom!.remoteParticipants.values) {
             if (_isGuruParticipant(p)) {
@@ -4519,6 +4514,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               }
             }
           }
+        }
+        if (_guruRemoteVideoTrack != null && !_guruRemoteVideoTrack!.muted) {
+          return _guruRemoteVideoTrack;
         }
         return _isRemoteGuruCameraOn ? _guruRemoteVideoTrack : null;
       }
@@ -4607,11 +4605,20 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   /// Menentukan nama yang ditampilkan pada kartu
   String _getNameForRole({required bool isTeacher}) {
     if (isTeacher) {
-      return widget.isGuru ? widget.guruName : _remoteGuruName;
+      if (widget.isGuru) {
+        return widget.guruName;
+      }
+      if (_remoteGuruName.trim().isNotEmpty && _remoteGuruName != 'Ustadz Pengampu') {
+        return _remoteGuruName;
+      }
+      return widget.guruName.trim().isNotEmpty ? widget.guruName : 'Ustadz Pengampu';
     } else {
       if (widget.classType == 'private') {
         return !widget.isGuru ? widget.santriName : _remoteSantriName;
       } else {
+        if (!widget.isGuru && _isSpotlightedByTeacher) {
+          return widget.santriName;
+        }
         return _spotlightedStudentName ?? 'Santri';
       }
     }
