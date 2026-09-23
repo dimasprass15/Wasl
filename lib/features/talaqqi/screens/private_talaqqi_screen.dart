@@ -83,17 +83,28 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   bool _isGuruParticipant(Participant p) {
     final ident = p.identity.toLowerCase().trim();
-    if (ident.startsWith('santri_') || ident == 'santri') return false;
+    if (ident.startsWith('santri_') || ident == 'santri' || ident.startsWith('student_')) return false;
     if (ident.startsWith('guru_') || ident == 'guru' || ident.startsWith('teacher_')) return true;
 
     final pName = _normalizeParticipantKey(p.name);
+    final myStudentKey = _normalizeParticipantKey(widget.santriName);
+    if (!widget.isGuru && myStudentKey.isNotEmpty && pName == myStudentKey) {
+      return false;
+    }
+
     final guruNameKey = _normalizeParticipantKey(widget.guruName);
     final remoteGuruNameKey = _normalizeParticipantKey(_remoteGuruName);
 
-    if (guruNameKey.isNotEmpty && guruNameKey != 'ustadzpengampu' && pName == guruNameKey) {
+    if (guruNameKey.isNotEmpty &&
+        guruNameKey != 'ustadzpengampu' &&
+        guruNameKey != myStudentKey &&
+        pName == guruNameKey) {
       return true;
     }
-    if (remoteGuruNameKey.isNotEmpty && remoteGuruNameKey != 'ustadzpengampu' && pName == remoteGuruNameKey) {
+    if (remoteGuruNameKey.isNotEmpty &&
+        remoteGuruNameKey != 'ustadzpengampu' &&
+        remoteGuruNameKey != myStudentKey &&
+        pName == remoteGuruNameKey) {
       return true;
     }
     return false;
@@ -4590,15 +4601,20 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         return widget.guruName.trim().isNotEmpty ? widget.guruName.trim() : 'Ustadz Pengampu';
       }
       // Sisi Santri melihat nama Ustadz:
+      final myStudentKey = _normalizeParticipantKey(widget.santriName);
       if (_remoteGuruName.trim().isNotEmpty &&
           _remoteGuruName.trim() != 'Ustadz Pengampu' &&
-          !_remoteGuruName.toLowerCase().startsWith('santri')) {
+          !_remoteGuruName.toLowerCase().startsWith('santri') &&
+          _normalizeParticipantKey(_remoteGuruName) != myStudentKey) {
         final clean = _cleanParticipantDisplayName(_remoteGuruName);
-        if (clean.isNotEmpty) return clean;
+        if (clean.isNotEmpty && _normalizeParticipantKey(clean) != myStudentKey) return clean;
       }
-      if (widget.guruName.trim().isNotEmpty && widget.guruName.trim() != 'Ustadz Pengampu') {
+      if (widget.guruName.trim().isNotEmpty &&
+          widget.guruName.trim() != 'Ustadz Pengampu' &&
+          !widget.guruName.toLowerCase().startsWith('santri') &&
+          _normalizeParticipantKey(widget.guruName) != myStudentKey) {
         final clean = _cleanParticipantDisplayName(widget.guruName);
-        if (clean.isNotEmpty) return clean;
+        if (clean.isNotEmpty && _normalizeParticipantKey(clean) != myStudentKey) return clean;
       }
       return 'Ustadz Pengampu';
     } else {

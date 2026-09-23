@@ -62,7 +62,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   void _startSessionPolling() {
     _sessionPollTimer?.cancel();
-    _sessionPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+    _sessionPollTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
       if (!mounted || _orgId.isEmpty) return;
       try {
         final active = await SupabaseService.fetchActiveSession(_orgId);
@@ -74,7 +74,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   }
 
   bool _isSessionPayloadFresh(Map<String, dynamic> data) {
-    if (data['is_live'] != true) return false;
+    final isLiveBool = data['is_live'] == true || data['is_live'] == 'true' || data['is_live'] == 1;
+    if (!isLiveBool) return false;
     final rawUpdatedAt = data['updated_at'];
     if (rawUpdatedAt == null) return true;
     try {
@@ -90,7 +91,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       }
       if (dt != null) {
         final diff = DateTime.now().toUtc().difference(dt).inSeconds;
-        return diff <= 90;
+        return diff <= 120 && diff >= -60;
       }
     } catch (_) {}
     return true;
