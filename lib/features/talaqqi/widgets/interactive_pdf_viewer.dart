@@ -99,56 +99,32 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   void _onTeacherPdfMoved() {
     if (!widget.isTeacher || _isApplyingRemoteSync || !_pdfController.isReady) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastPanBroadcastTime < 35) return;
+    if (now - _lastPanBroadcastTime < 150) return;
 
-    final center = _pdfController.centerPosition;
-    final zoom = _pdfController.currentZoom;
     final page = _pdfController.pageNumber ?? _currentPage;
-
-    _lastPanBroadcastTime = now;
-    _notifySync(
-      page: page,
-      zoom: zoom,
-      sx: center.dx,
-      sy: center.dy,
-    );
+    if (page != _currentPage) {
+      _lastPanBroadcastTime = now;
+      setState(() => _currentPage = page);
+      _notifySync(page: page);
+      widget.onPageChanged?.call(page);
+    }
   }
 
   @override
   void didUpdateWidget(covariant InteractivePdfViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Jika murid menerima update halaman atau zoom dari ustadz
+    // Jika murid menerima update halaman dari ustadz
     if (!widget.isTeacher && _pdfController.isReady) {
       _isApplyingRemoteSync = true;
       try {
-        if (widget.syncState.currentPage != oldWidget.syncState.currentPage) {
-          if (_currentPage != widget.syncState.currentPage) {
-            _pdfController.goToPage(pageNumber: widget.syncState.currentPage);
-            setState(() {
-              _currentPage = widget.syncState.currentPage;
-            });
-            widget.onPageChanged?.call(widget.syncState.currentPage);
-          }
-        }
-
-        final zoomChanged = (widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.01;
-        final panChanged = (widget.syncState.scrollRatioX - oldWidget.syncState.scrollRatioX).abs() > 0.5 ||
-            (widget.syncState.scrollRatioY - oldWidget.syncState.scrollRatioY).abs() > 0.5;
-
-        if (zoomChanged || panChanged) {
-          final targetCenter = Offset(widget.syncState.scrollRatioX, widget.syncState.scrollRatioY);
-          if (widget.syncState.scrollRatioX != 0 || widget.syncState.scrollRatioY != 0) {
-            _pdfController.setZoom(
-              targetCenter,
-              widget.syncState.zoomScale,
-            );
-          } else {
-            _pdfController.setZoom(
-              _pdfController.centerPosition,
-              widget.syncState.zoomScale,
-            );
-          }
+        if (widget.syncState.currentPage != oldWidget.syncState.currentPage ||
+            _currentPage != widget.syncState.currentPage) {
+          _pdfController.goToPage(pageNumber: widget.syncState.currentPage);
+          setState(() {
+            _currentPage = widget.syncState.currentPage;
+          });
+          widget.onPageChanged?.call(widget.syncState.currentPage);
         }
       } finally {
         _isApplyingRemoteSync = false;
@@ -156,18 +132,14 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     }
   }
 
-  void _notifySync({int? page, double? zoom, double? sx, double? sy}) {
+  void _notifySync({int? page}) {
     if (!widget.isTeacher) return;
-    final center = _pdfController.isReady ? _pdfController.centerPosition : Offset.zero;
     final newState = widget.syncState.copyWith(
       activePdfId: widget.activePdf?.id,
       activePdfUrl: widget.activePdf?.publicUrl,
       activePdfName: widget.activePdf?.fileName,
       currentPage: page ?? _currentPage,
       totalPages: _totalPages,
-      zoomScale: zoom ?? (_pdfController.isReady ? _pdfController.currentZoom : widget.syncState.zoomScale),
-      scrollRatioX: sx ?? center.dx,
-      scrollRatioY: sy ?? center.dy,
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );
     widget.onSyncStateChanged?.call(newState);
@@ -482,7 +454,6 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         onPressed: () {
                           final targetZoom = (_pdfController.currentZoom / 1.25).clamp(0.8, 3.5);
                           _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                          _notifySync(zoom: targetZoom);
                         },
                       ),
 
@@ -493,7 +464,6 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         onPressed: () {
                           final targetZoom = (_pdfController.currentZoom * 1.25).clamp(0.8, 3.5);
                           _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                          _notifySync(zoom: targetZoom);
                         },
                       ),
                     ],
@@ -585,9 +555,6 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
               }
-              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
-                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
-              }
             }
           },
           onPageChanged: (page) {
@@ -624,9 +591,6 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             } else {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
-              }
-              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
-                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
               }
             }
           },
