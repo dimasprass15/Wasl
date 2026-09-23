@@ -2,6 +2,10 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/annotation_model.dart';
 
+class CanvasRepaintNotifier extends ChangeNotifier {
+  void notify() => notifyListeners();
+}
+
 /// Kanvas Gambar Interaktif & Multi-Device Precision Painter
 /// Mengonversi titik sentuh menjadi koordinat ter-normalisasi (0.0 - 1.0)
 /// dan merender goresan serta laser pointer secara konsisten di semua ukuran layar.
@@ -10,7 +14,7 @@ import '../models/annotation_model.dart';
 /// Jika null, normalisasi menggunakan ukuran kanvas aktual (default, untuk Mushaf & Whiteboard).
 /// Untuk mode PDF, referenceSize = ukuran halaman PDF terscale agar koordinat
 /// relatif terhadap halaman, BUKAN viewport — sehingga presisi lintas HP ↔ Laptop konsisten.
-class InteractiveDrawingCanvas extends StatelessWidget {
+class InteractiveDrawingCanvas extends StatefulWidget {
   final List<DrawingStroke> strokes;
   final DrawingStroke? currentStroke;
   final LaserPointerData? laserData;
@@ -54,129 +58,182 @@ class InteractiveDrawingCanvas extends StatelessWidget {
     this.onLaserPointerEnded,
   });
 
-  void _handlePanStart(DragStartDetails details, BuildContext context, Size size) {
-    if (!isInteractive || size.width <= 0 || size.height <= 0) return;
+  @override
+  State<InteractiveDrawingCanvas> createState() => _InteractiveDrawingCanvasState();
+}
 
-    // referenceSize menjamin koordinat normalisasi konsisten lintas device
-    // HP (400×800) dan Laptop (1200×700) menghasilkan titik yang sama relatif
-    // terhadap konten (halaman PDF), bukan relatif viewport masing-masing device
-    final effectiveSize = referenceSize ?? size;
+class _InteractiveDrawingCanvasState extends State<InteractiveDrawingCanvas> {
+  DrawingStroke? _localCurrentStroke;
+  LaserPointerData? _localLaserData;
+  late final CanvasRepaintNotifier _localRepaintNotifier;
+  int _lastThrottledBroadcastTime = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _localRepaintNotifier = CanvasRepaintNotifier();
+  }
+
+  @override
+  void didUpdateWidget(covariant InteractiveDrawingCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.strokes != oldWidget.strokes ||
+        widget.currentStroke != oldWidget.currentStroke ||
+        widget.laserData != oldWidget.laserData ||
+        widget.referenceSize != oldWidget.referenceSize ||
+        widget.isVisible != oldWidget.isVisible) {
+      _localRepaintNotifier.notify();
+    }
+  }
+
+  @override
+  void dispose() {
+    _localRepaintNotifier.dispose();
+    super.dispose();
+  }
+
+  void _handlePanStart(DragStartDetails details, Size size) {
+    if (!widget.isInteractive || size.width <= 0 || size.height <= 0) return;
+
+    final effectiveSize = widget.referenceSize ?? size;
     final normPoint = NormalizedPoint.fromOffset(details.localPosition, effectiveSize);
 
-    if (currentTool == AnnotationToolType.eraser) {
+    if (widget.currentTool == AnnotationToolType.eraser) {
       _checkAndErase(normPoint, size);
       return;
     }
 
-    if (currentTool == AnnotationToolType.laser) {
+    if (widget.currentTool == AnnotationToolType.laser) {
       final laser = LaserPointerData(
         nx: normPoint.nx,
         ny: normPoint.ny,
-        ayahNumber: ayahNumber,
-        surahNumber: surahNumber,
-        pageNumber: pageNumber,
-        pdfId: pdfId,
+        ayahNumber: widget.ayahNumber,
+        surahNumber: widget.surahNumber,
+        pageNumber: widget.pageNumber,
+        pdfId: widget.pdfId,
         isActive: true,
-        colorValue: selectedColor.toARGB32(),
+        colorValue: widget.selectedColor.toARGB32(),
         timestamp: DateTime.now().millisecondsSinceEpoch,
       );
-      onLaserPointerMoved?.call(laser);
+      _localLaserData = laser;
+      _localRepaintNotifier.notify();
+      widget.onLaserPointerMoved?.call(laser);
       return;
     }
 
-    final double effectiveWidth =
-        currentTool == AnnotationToolType.highlighter ? (strokeWidth * 3.5).clamp(14.0, 28.0) : strokeWidth;
+    final double effectiveWidth = widget.currentTool == AnnotationToolType.highlighter
+        ? (widget.strokeWidth * 3.5).clamp(14.0, 28.0)
+        : widget.strokeWidth;
 
     final newStroke = DrawingStroke(
       id: 'stroke_${DateTime.now().millisecondsSinceEpoch}_${math.Random().nextInt(9999)}',
       points: [normPoint],
-      colorValue: selectedColor.toARGB32(),
+      colorValue: widget.selectedColor.toARGB32(),
       strokeWidth: effectiveWidth,
-      toolType: currentTool,
-      ayahNumber: ayahNumber,
-      surahNumber: surahNumber,
-      pageNumber: pageNumber,
-      pdfId: pdfId,
+      toolType: widget.currentTool,
+      ayahNumber: widget.ayahNumber,
+      surahNumber: widget.surahNumber,
+      pageNumber: widget.pageNumber,
+      pdfId: widget.pdfId,
     );
 
-    onStrokeStart?.call(newStroke);
+    _localCurrentStroke = newStroke;
+    _localRepaintNotifier.notify();
+    widget.onStrokeStart?.call(newStroke);
   }
 
-  void _handlePanUpdate(DragUpdateDetails details, BuildContext context, Size size) {
-    if (!isInteractive || size.width <= 0 || size.height <= 0) return;
+  void _handlePanUpdate(DragUpdateDetails details, Size size) {
+    if (!widget.isInteractive || size.width <= 0 || size.height <= 0) return;
 
-    final effectiveSize = referenceSize ?? size;
+    final effectiveSize = widget.referenceSize ?? size;
     final normPoint = NormalizedPoint.fromOffset(details.localPosition, effectiveSize);
 
-    if (currentTool == AnnotationToolType.eraser) {
+    if (widget.currentTool == AnnotationToolType.eraser) {
       _checkAndErase(normPoint, size);
       return;
     }
 
-    if (currentTool == AnnotationToolType.laser) {
+    if (widget.currentTool == AnnotationToolType.laser) {
       final laser = LaserPointerData(
         nx: normPoint.nx,
         ny: normPoint.ny,
-        ayahNumber: ayahNumber,
-        surahNumber: surahNumber,
-        pageNumber: pageNumber,
-        pdfId: pdfId,
+        ayahNumber: widget.ayahNumber,
+        surahNumber: widget.surahNumber,
+        pageNumber: widget.pageNumber,
+        pdfId: widget.pdfId,
         isActive: true,
-        colorValue: selectedColor.toARGB32(),
+        colorValue: widget.selectedColor.toARGB32(),
         timestamp: DateTime.now().millisecondsSinceEpoch,
       );
-      onLaserPointerMoved?.call(laser);
+      _localLaserData = laser;
+      _localRepaintNotifier.notify();
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - _lastThrottledBroadcastTime > 30) {
+        _lastThrottledBroadcastTime = now;
+        widget.onLaserPointerMoved?.call(laser);
+      }
       return;
     }
 
-    if (currentStroke != null) {
-      // Hanya tambahkan jika jarak titik cukup untuk efisiensi stream
-      // Gunakan effectiveSize untuk konversi delta agar konsisten dengan referensi normalisasi
-      final lastPoint = currentStroke!.points.isNotEmpty ? currentStroke!.points.last : null;
+    if (_localCurrentStroke != null) {
+      final lastPoint = _localCurrentStroke!.points.isNotEmpty ? _localCurrentStroke!.points.last : null;
       if (lastPoint != null) {
         final dx = (normPoint.nx - lastPoint.nx) * effectiveSize.width;
         final dy = (normPoint.ny - lastPoint.ny) * effectiveSize.height;
         if ((dx * dx + dy * dy) < 4.0) {
-          // Lewatkan titik mikro yang terlalu rapat untuk menghemat bandwidth realtime
+          // Abaikan delta sub-piksel agar super ringan
           return;
         }
       }
 
-      final updatedPoints = List<NormalizedPoint>.from(currentStroke!.points)..add(normPoint);
-      final updatedStroke = currentStroke!.copyWith(points: updatedPoints);
-      onStrokeUpdate?.call(updatedStroke);
+      final updatedPoints = List<NormalizedPoint>.from(_localCurrentStroke!.points)..add(normPoint);
+      _localCurrentStroke = _localCurrentStroke!.copyWith(points: updatedPoints);
+
+      // Render lokal instan langsung pada layer GPU tanpa rebuild widget
+      _localRepaintNotifier.notify();
+
+      // Streaming data ke LiveKit secara ter-throttle (~35ms) agar jaringan & CPU tetap ringan
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (now - _lastThrottledBroadcastTime > 35) {
+        _lastThrottledBroadcastTime = now;
+        widget.onStrokeUpdate?.call(_localCurrentStroke!);
+      }
     }
   }
 
   void _handlePanEnd(DragEndDetails details) {
-    if (!isInteractive) return;
+    if (!widget.isInteractive) return;
 
-    if (currentTool == AnnotationToolType.laser) {
-      onLaserPointerEnded?.call();
+    if (widget.currentTool == AnnotationToolType.laser) {
+      _localLaserData = null;
+      _localRepaintNotifier.notify();
+      widget.onLaserPointerEnded?.call();
       return;
     }
 
-    if (currentStroke != null) {
-      onStrokeEnd?.call(currentStroke!);
+    if (_localCurrentStroke != null) {
+      final finalStroke = _localCurrentStroke!;
+      _localCurrentStroke = null;
+      _localRepaintNotifier.notify();
+      widget.onStrokeEnd?.call(finalStroke);
     }
   }
 
   void _checkAndErase(NormalizedPoint point, Size size) {
-    if (onStrokeErased == null || strokes.isEmpty) return;
+    if (widget.onStrokeErased == null || widget.strokes.isEmpty) return;
 
-    // Radius hapus relatif terhadap referensi normalisasi (bukan viewport)
-    // agar presisi hapus konsisten lintas device
-    final effectiveSize = referenceSize ?? size;
+    final effectiveSize = widget.referenceSize ?? size;
     const eraseRadiusPx = 22.0;
     final normRadiusX = eraseRadiusPx / effectiveSize.width;
     final normRadiusY = eraseRadiusPx / effectiveSize.height;
 
-    for (final stroke in strokes) {
+    for (final stroke in widget.strokes) {
       for (final p in stroke.points) {
         final dx = (p.nx - point.nx) / normRadiusX;
         final dy = (p.ny - point.ny) / normRadiusY;
         if ((dx * dx + dy * dy) <= 1.0) {
-          onStrokeErased?.call(stroke.id);
+          widget.onStrokeErased?.call(stroke.id);
           return;
         }
       }
@@ -185,25 +242,30 @@ class InteractiveDrawingCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.isVisible) {
+      return const SizedBox.shrink();
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
+        final activeStroke = _localCurrentStroke ?? widget.currentStroke;
+        final activeLaser = _localLaserData ?? widget.laserData;
 
-        if (!isVisible) {
-          return const SizedBox.shrink();
-        }
+        final painter = DrawingCanvasPainter(
+          repaint: _localRepaintNotifier,
+          strokes: widget.strokes,
+          currentStroke: activeStroke,
+          laserData: activeLaser,
+          referenceSize: widget.referenceSize,
+        );
 
-        if (!isInteractive) {
+        if (!widget.isInteractive) {
           return IgnorePointer(
             child: RepaintBoundary(
               child: CustomPaint(
                 size: size,
-                painter: DrawingCanvasPainter(
-                  strokes: strokes,
-                  currentStroke: null,
-                  laserData: laserData,
-                  referenceSize: referenceSize,
-                ),
+                painter: painter,
               ),
             ),
           );
@@ -211,18 +273,13 @@ class InteractiveDrawingCanvas extends StatelessWidget {
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onPanStart: (d) => _handlePanStart(d, context, size),
-          onPanUpdate: (d) => _handlePanUpdate(d, context, size),
+          onPanStart: (d) => _handlePanStart(d, size),
+          onPanUpdate: (d) => _handlePanUpdate(d, size),
           onPanEnd: _handlePanEnd,
           child: RepaintBoundary(
             child: CustomPaint(
               size: size,
-              painter: DrawingCanvasPainter(
-                strokes: strokes,
-                currentStroke: currentStroke,
-                laserData: laserData,
-                referenceSize: referenceSize,
-              ),
+              painter: painter,
             ),
           ),
         );
@@ -244,6 +301,7 @@ class DrawingCanvasPainter extends CustomPainter {
   final Size? referenceSize;
 
   DrawingCanvasPainter({
+    super.repaint,
     required this.strokes,
     this.currentStroke,
     this.laserData,
@@ -255,8 +313,6 @@ class DrawingCanvasPainter extends CustomPainter {
     if (size.width <= 0 || size.height <= 0) return;
 
     // effectiveSize = referensi koordinat untuk konversi normalisasi → piksel
-    // Untuk PDF: referenceSize = halaman PDF terscale (bisa lebih tinggi dari canvas)
-    // Titik di luar area canvas otomatis di-clip oleh Canvas Flutter
     final effectiveSize = referenceSize ?? size;
 
     // 1. Gambar semua goresan yang sudah tersimpan
@@ -286,22 +342,17 @@ class DrawingCanvasPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
 
-    // Gunakan canvasSize (bukan effectiveSize) untuk skala visual stroke
-    // agar ketebalan garis terlihat proporsional di layar, bukan di halaman PDF
     final scale = (canvasSize.width / 400.0).clamp(0.6, 2.5);
     if (isHighlighter) {
-      // Stabilo semi-transparan dengan blend mode agar teks di bawahnya tetap kontras & jelas
       paint.color = baseColor.withValues(alpha: 0.38);
       paint.strokeWidth = stroke.strokeWidth * scale;
       paint.blendMode = BlendMode.srcOver;
     } else {
-      // Pena tajam berpresisi tinggi
       paint.color = baseColor.withValues(alpha: 0.95);
       paint.strokeWidth = stroke.strokeWidth * scale;
     }
 
     if (stroke.points.length == 1) {
-      // Gunakan effectiveSize untuk konversi koordinat normalisasi → piksel
       final point = stroke.points.first.toOffset(effectiveSize);
       canvas.drawCircle(point, paint.strokeWidth / 2, paint..style = PaintingStyle.fill);
       return;
@@ -325,38 +376,37 @@ class DrawingCanvasPainter extends CustomPainter {
   }
 
   void _drawLaserPointer(Canvas canvas, Size canvasSize, Size effectiveSize, LaserPointerData laser) {
-    // Gunakan effectiveSize agar posisi laser presisi lintas device
     final center = Offset(laser.nx * effectiveSize.width, laser.ny * effectiveSize.height);
     final color = laser.color;
 
-    // 1. Halo Pendar Luar (Outer Ambient Halo Glow)
+    // 1. Halo Pendar Luar
     final outerGlowPaint = Paint()
       ..color = color.withValues(alpha: 0.20)
       ..style = PaintingStyle.fill
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
     canvas.drawCircle(center, 20.0, outerGlowPaint);
 
-    // 2. Berkas Sorot Menengah (Focused Middle Glow)
+    // 2. Berkas Sorot Menengah
     final midGlowPaint = Paint()
       ..color = color.withValues(alpha: 0.60)
       ..style = PaintingStyle.fill
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
     canvas.drawCircle(center, 11.0, midGlowPaint);
 
-    // 3. Cincin Target Presisi Tipis (Subtle Precision Ring)
+    // 3. Cincin Target Presisi Tipis
     final ringPaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.70)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.1;
     canvas.drawCircle(center, 13.0, ringPaint);
 
-    // 4. Inti Sorot Laser Padat (Solid Laser Core)
+    // 4. Inti Sorot Laser Padat
     final corePaint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, 5.0, corePaint);
 
-    // 5. Titik Pusat Sangat Terang (White Hotspot Center)
+    // 5. Titik Pusat Sangat Terang
     final hotCenterPaint = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.fill;
@@ -365,6 +415,9 @@ class DrawingCanvasPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant DrawingCanvasPainter oldDelegate) {
-    return true;
+    return oldDelegate.strokes != strokes ||
+        oldDelegate.currentStroke != currentStroke ||
+        oldDelegate.laserData != laserData ||
+        oldDelegate.referenceSize != referenceSize;
   }
 }

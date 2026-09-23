@@ -1582,7 +1582,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _onUserInteracted();
     _laserFadeTimer?.cancel();
     _activeLaserData = laser;
-    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       final now = DateTime.now().millisecondsSinceEpoch;
       if (now - _lastLaserBroadcastTime > 30) {
@@ -1627,7 +1626,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   void _onStrokeStart(DrawingStroke stroke) {
     _onUserInteracted();
     _currentDrawingStroke = stroke;
-    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       _broadcastLivekitData({
         '_event': 'talaqqi_annotation',
@@ -1639,10 +1637,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _onStrokeUpdate(DrawingStroke stroke) {
     _currentDrawingStroke = stroke;
-    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (now - _lastStrokeBroadcastTime > 40) {
+      if (now - _lastStrokeBroadcastTime > 35) {
         _lastStrokeBroadcastTime = now;
         _broadcastLivekitData({
           '_event': 'talaqqi_annotation',
