@@ -17,9 +17,9 @@ const RESOURCES = {"assets/AssetManifest.bin": "c55feb45ca16985444919f0fe7a7d183
 "assets/assets/icon.png": "322377b20cc53798ec0b9e6a5527ee36",
 "assets/assets/logo.png": "4e0cb17115b256da2aa7f98dfa2aec25",
 "assets/assets/splash-icon.png": "97dae5a0e62ad8551d8a31897b425e63",
-"assets/assets/version.json": "eccbd79f576cd07ce79b3e9b36ecbc0d",
+"assets/assets/version.json": "1d88ff7311f803698b7182ad34806d4e",
 "assets/FontManifest.json": "53f7ee2232faed8207e5154d0ea5f3ff",
-"assets/fonts/MaterialIcons-Regular.otf": "deb64de07de0e105b8ae5bb5329350d3",
+"assets/fonts/MaterialIcons-Regular.otf": "3e4d26334b80578acdb29b1038fe4edf",
 "assets/NOTICES": "ba5078d51abbcbac93ae742e290c3f06",
 "assets/packages/cupertino_icons/assets/CupertinoIcons.ttf": "825e75415ebd366b740bb49659d7a5c6",
 "assets/packages/pdfrx/assets/pdfium.wasm": "e45b1bd7c49fb3c1b265367302856ed6",
@@ -37,17 +37,17 @@ const RESOURCES = {"assets/AssetManifest.bin": "c55feb45ca16985444919f0fe7a7d183
 "canvaskit/skwasm.wasm": "1c93738510f202d9ff44d36a4760126b",
 "favicon.png": "8c68f6f9b61e747f4f408855bc408670",
 "flutter.js": "83d881c1dbb6d6bcd6b42e274605b69c",
-"flutter_bootstrap.js": "a17a207190c3911b535477a36d82d8f6",
+"flutter_bootstrap.js": "de63bf880875eb4fe810d7138b345dee",
 "icons/Icon-192.png": "d216dd295d89ab5c346a84f2451d2124",
 "icons/Icon-512.png": "8796a13c5b1d30f3b856d1a087e05300",
 "icons/Icon-maskable-192.png": "68d6445a3aa01c579a17e935fb224a1e",
 "icons/Icon-maskable-512.png": "48826fbe7bd3f0ded4f2d92bab1a3200",
 "index.html": "0e815979d777cdb5b9aaa1c34e86ebca",
 "/": "0e815979d777cdb5b9aaa1c34e86ebca",
-"main.dart.js": "6754ffe4bbab0db707706ea6167aeb8b",
+"main.dart.js": "0f90ee5faf1eec53672bd43790af593c",
 "manifest.json": "ef90b7514c0c83192f8b8f261e3f1dea",
 "robots.txt": "01db4f4d643553ccda232eac1c55b0b1",
-"version.json": "eccbd79f576cd07ce79b3e9b36ecbc0d"};
+"version.json": "1d88ff7311f803698b7182ad34806d4e"};
 // The application shell files that are downloaded before a service worker can
 // start.
 const CORE = ["main.dart.js",

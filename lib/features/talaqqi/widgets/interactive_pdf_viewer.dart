@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
 import '../models/pdf_session_model.dart';
 
-/// Widget Viewer PDF Interaktif dengan Sinkronisasi Real-Time Bersih & Ringan
-/// Fokus pada ketajaman render presisi, kontrol zoom in/out, navigasi halaman cepat,
-/// dan auto-sync halaman guru ↔ santri secara real-time.
+/// Widget Viewer PDF Interaktif dengan Sinkronisasi Real-Time Bersih, Presisi & Ringan
+/// Fokus pada ketajaman render presisi untuk semua ukuran layar (HP, Tablet, Laptop),
+/// kontrol zoom in/out interaktif untuk Guru & Murid, navigasi halaman cepat,
+/// dan auto-sync zoom serta halaman guru ↔ santri secara real-time.
 class InteractivePdfViewer extends StatefulWidget {
   final List<SessionPdfItem> pdfList;
   final SessionPdfItem? activePdf;
@@ -66,11 +67,17 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     if (now - _lastPanBroadcastTime < 150) return;
 
     final page = _pdfController.pageNumber ?? _currentPage;
-    if (page != _currentPage) {
+    final zoom = _pdfController.currentZoom;
+    final pageChanged = page != _currentPage;
+    final zoomChanged = (zoom - widget.syncState.zoomScale).abs() > 0.05;
+
+    if (pageChanged || zoomChanged) {
       _lastPanBroadcastTime = now;
-      setState(() => _currentPage = page);
-      _notifySync(page: page);
-      widget.onPageChanged?.call(page);
+      if (pageChanged) {
+        setState(() => _currentPage = page);
+        widget.onPageChanged?.call(page);
+      }
+      _notifySync(page: page, zoom: zoom);
     }
   }
 
@@ -78,17 +85,25 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   void didUpdateWidget(covariant InteractivePdfViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Jika murid menerima update halaman dari ustadz
+    // Jika murid menerima update halaman atau zoom dari ustadz
     if (!widget.isTeacher && _pdfController.isReady) {
       _isApplyingRemoteSync = true;
       try {
-        if (widget.syncState.currentPage != oldWidget.syncState.currentPage ||
-            _currentPage != widget.syncState.currentPage) {
+        final pageChanged = widget.syncState.currentPage != oldWidget.syncState.currentPage ||
+            _currentPage != widget.syncState.currentPage;
+        final zoomChanged = (widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.03 &&
+            (widget.syncState.zoomScale - _pdfController.currentZoom).abs() > 0.03;
+
+        if (pageChanged) {
           _pdfController.goToPage(pageNumber: widget.syncState.currentPage);
           setState(() {
             _currentPage = widget.syncState.currentPage;
           });
           widget.onPageChanged?.call(widget.syncState.currentPage);
+        }
+
+        if (zoomChanged && widget.syncState.zoomScale >= 0.5) {
+          _pdfController.setZoom(_pdfController.centerPosition, widget.syncState.zoomScale);
         }
       } finally {
         _isApplyingRemoteSync = false;
@@ -96,7 +111,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     }
   }
 
-  void _notifySync({int? page}) {
+  void _notifySync({int? page, double? zoom}) {
     if (!widget.isTeacher) return;
     final newState = widget.syncState.copyWith(
       activePdfId: widget.activePdf?.id,
@@ -104,6 +119,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       activePdfName: widget.activePdf?.fileName,
       currentPage: page ?? _currentPage,
       totalPages: _totalPages,
+      zoomScale: zoom ?? _pdfController.currentZoom,
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );
     widget.onSyncStateChanged?.call(newState);
@@ -336,31 +352,31 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             ),
           ),
 
-          // 3. Bottom Control Bar (Khusus Ustadz)
-          if (widget.isTeacher)
-            Positioned(
-              bottom: widget.bottomOffset ??
-                  (MediaQuery.of(context).orientation == Orientation.landscape ? 68.0 : 80.0),
-              left: 0,
-              right: 0,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E293B).withValues(alpha: 0.95),
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(color: Colors.white24, width: 1),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.4),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+          // 3. Bottom Control Bar (Tersedia untuk Ustadz & Santri)
+          Positioned(
+            bottom: widget.bottomOffset ??
+                (MediaQuery.of(context).orientation == Orientation.landscape ? 68.0 : 80.0),
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B).withValues(alpha: 0.95),
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: Colors.white24, width: 1),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.isTeacher) ...[
                       // Prev Page
                       IconButton(
                         icon: const Icon(Icons.arrow_back_ios_rounded, color: Colors.white, size: 18),
@@ -403,38 +419,77 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                               }
                             : null,
                       ),
-
-                      Container(
-                        height: 20,
-                        width: 1,
-                        color: Colors.white24,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                      ),
-
-                      // Zoom Out
-                      IconButton(
-                        icon: const Icon(Icons.zoom_out, color: Colors.white70, size: 20),
-                        tooltip: 'Perkecil',
-                        onPressed: () {
-                          final targetZoom = (_pdfController.currentZoom / 1.25).clamp(0.8, 3.5);
-                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                        },
-                      ),
-
-                      // Zoom In
-                      IconButton(
-                        icon: const Icon(Icons.zoom_in, color: Colors.white, size: 20),
-                        tooltip: 'Perbesar',
-                        onPressed: () {
-                          final targetZoom = (_pdfController.currentZoom * 1.25).clamp(0.8, 3.5);
-                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                        },
+                    ] else ...[
+                      // Santri Page Indicator
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.menu_book_rounded, color: Color(0xFF38BDF8), size: 16),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Hal $_currentPage / $_totalPages',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
-                  ),
+
+                    Container(
+                      height: 20,
+                      width: 1,
+                      color: Colors.white24,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+
+                    // Zoom Out
+                    IconButton(
+                      icon: const Icon(Icons.zoom_out, color: Colors.white70, size: 20),
+                      tooltip: 'Perkecil',
+                      onPressed: () {
+                        final targetZoom = (_pdfController.currentZoom / 1.25).clamp(0.5, 5.0);
+                        _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
+                        if (widget.isTeacher) {
+                          _notifySync(zoom: targetZoom);
+                        }
+                      },
+                    ),
+
+                    // Zoom In
+                    IconButton(
+                      icon: const Icon(Icons.zoom_in, color: Colors.white, size: 20),
+                      tooltip: 'Perbesar',
+                      onPressed: () {
+                        final targetZoom = (_pdfController.currentZoom * 1.25).clamp(0.5, 5.0);
+                        _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
+                        if (widget.isTeacher) {
+                          _notifySync(zoom: targetZoom);
+                        }
+                      },
+                    ),
+
+                    // Reset Zoom
+                    IconButton(
+                      icon: const Icon(Icons.restart_alt_rounded, color: Colors.white70, size: 19),
+                      tooltip: 'Pas Layar (Reset Zoom)',
+                      onPressed: () {
+                        _pdfController.setZoom(_pdfController.centerPosition, 1.0);
+                        if (widget.isTeacher) {
+                          _notifySync(zoom: 1.0);
+                        }
+                      },
+                    ),
+                  ],
                 ),
               ),
             ),
+          ),
         ],
       ),
     );
@@ -451,18 +506,22 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           enableTextSelection: false,
           panEnabled: true,
           scaleEnabled: true,
-          maxScale: 3.5,
-          minScale: 0.8,
+          maxScale: 5.0,
+          minScale: 0.5,
+          margin: 8.0,
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
             });
             widget.onPageChanged?.call(_currentPage);
             if (widget.isTeacher) {
-              _notifySync(page: _currentPage);
+              _notifySync(page: _currentPage, zoom: controller.currentZoom);
             } else {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
+              }
+              if (widget.syncState.zoomScale > 0.5 && (widget.syncState.zoomScale - 1.0).abs() > 0.05) {
+                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
               }
             }
           },
@@ -486,18 +545,22 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           enableTextSelection: false,
           panEnabled: true,
           scaleEnabled: true,
-          maxScale: 3.5,
-          minScale: 0.8,
+          maxScale: 5.0,
+          minScale: 0.5,
+          margin: 8.0,
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
             });
             widget.onPageChanged?.call(_currentPage);
             if (widget.isTeacher) {
-              _notifySync(page: _currentPage);
+              _notifySync(page: _currentPage, zoom: controller.currentZoom);
             } else {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
+              }
+              if (widget.syncState.zoomScale > 0.5 && (widget.syncState.zoomScale - 1.0).abs() > 0.05) {
+                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
               }
             }
           },
