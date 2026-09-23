@@ -159,6 +159,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   EventsListener<RoomEvent>? _livekitListener;
   VideoTrack? _localVideoTrack;
   VideoTrack? _remoteVideoTrack;
+  VideoTrack? _guruRemoteVideoTrack;
+  final Map<String, VideoTrack> _studentRemoteVideoTracks = {};
   bool _isLivekitConnected = false;
   bool _isCameraLoading = false;
   ConnectionQuality _localConnectionQuality = ConnectionQuality.unknown;
@@ -2372,10 +2374,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               if (event.track is VideoTrack) {
                 final vTrack = event.track as VideoTrack;
                 if (isGuru) {
+                  _guruRemoteVideoTrack = vTrack;
                   _remoteVideoTrack = vTrack;
                   _isRemoteGuruLive = true;
                   _isRemoteGuruCameraOn = true;
                 } else if (isSantri) {
+                  final pKey = _normalizeParticipantKey(event.participant.identity);
+                  final pNameKey = _normalizeParticipantKey(event.participant.name);
+                  if (pKey.isNotEmpty) _studentRemoteVideoTracks[pKey] = vTrack;
+                  if (pNameKey.isNotEmpty) _studentRemoteVideoTracks[pNameKey] = vTrack;
                   _isRemoteSantriOnline = true;
                   _isRemoteSantriCameraOn = true;
                   if (widget.isGuru) {
@@ -2399,6 +2406,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         ..on<TrackUnsubscribedEvent>((event) {
           if (mounted) {
             setState(() {
+              if (event.track == _guruRemoteVideoTrack) {
+                _guruRemoteVideoTrack = null;
+              }
+              _studentRemoteVideoTracks.removeWhere((k, v) => v == event.track);
               if (event.track == _remoteVideoTrack) {
                 _remoteVideoTrack = null;
               }
@@ -2448,12 +2459,21 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               if (isGuru) {
                 _isRemoteGuruCameraOn = true;
                 if (event.publication.track is VideoTrack) {
-                  _remoteVideoTrack = event.publication.track as VideoTrack;
+                  final vTrack = event.publication.track as VideoTrack;
+                  _guruRemoteVideoTrack = vTrack;
+                  _remoteVideoTrack = vTrack;
                 }
               } else if (isSantri) {
                 _isRemoteSantriCameraOn = true;
-                if (widget.isGuru && event.publication.track is VideoTrack) {
-                  _remoteVideoTrack = event.publication.track as VideoTrack;
+                if (event.publication.track is VideoTrack) {
+                  final vTrack = event.publication.track as VideoTrack;
+                  final pKey = _normalizeParticipantKey(event.participant.identity);
+                  final pNameKey = _normalizeParticipantKey(event.participant.name);
+                  if (pKey.isNotEmpty) _studentRemoteVideoTracks[pKey] = vTrack;
+                  if (pNameKey.isNotEmpty) _studentRemoteVideoTracks[pNameKey] = vTrack;
+                  if (widget.isGuru) {
+                    _remoteVideoTrack = vTrack;
+                  }
                 }
               }
               final pKey = _normalizeParticipantKey(event.participant.identity);
@@ -2498,8 +2518,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               final isGuru = event.participant.identity.startsWith('guru') || (!isSantri);
               if (isGuru) {
                 _isRemoteGuruCameraOn = false;
+                _guruRemoteVideoTrack = null;
                 _remoteVideoTrack = null;
               } else if (isSantri) {
+                final pKey = _normalizeParticipantKey(event.participant.identity);
+                final pNameKey = _normalizeParticipantKey(event.participant.name);
+                _studentRemoteVideoTracks.remove(pKey);
+                _studentRemoteVideoTracks.remove(pNameKey);
                 _isRemoteSantriCameraOn = false;
                 if (widget.isGuru) {
                   _remoteVideoTrack = null;
@@ -2653,11 +2678,22 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         }
         for (final pub in p.videoTrackPublications) {
           if (pub.subscribed && pub.track is VideoTrack) {
-            _remoteVideoTrack = pub.track as VideoTrack;
-            if (widget.isGuru && isSantri) {
-              _isRemoteSantriCameraOn = true;
-            } else if (!widget.isGuru && isGuru) {
-              _isRemoteGuruCameraOn = true;
+            final vTrack = pub.track as VideoTrack;
+            if (isGuru) {
+              _guruRemoteVideoTrack = vTrack;
+              _remoteVideoTrack = vTrack;
+              if (!widget.isGuru) {
+                _isRemoteGuruCameraOn = true;
+              }
+            } else if (isSantri) {
+              final pKey = _normalizeParticipantKey(p.identity);
+              final pNameKey = _normalizeParticipantKey(p.name);
+              if (pKey.isNotEmpty) _studentRemoteVideoTracks[pKey] = vTrack;
+              if (pNameKey.isNotEmpty) _studentRemoteVideoTracks[pNameKey] = vTrack;
+              if (widget.isGuru) {
+                _isRemoteSantriCameraOn = true;
+                _remoteVideoTrack = vTrack;
+              }
             }
             final pKey = _normalizeParticipantKey(p.identity);
             final pNameKey = _normalizeParticipantKey(p.name);
@@ -4438,7 +4474,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       if (_localVideoTrack != null) return _localVideoTrack;
       if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
         for (final pub in _livekitRoom!.localParticipant!.videoTrackPublications) {
-          if (pub.track != null && pub.track is VideoTrack) {
+          if (pub.track != null && pub.track is VideoTrack && !pub.muted) {
             return pub.track as VideoTrack;
           }
         }
@@ -4454,19 +4490,19 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         if (!_isRemoteGuruCameraOn) return null;
         if (_livekitRoom != null) {
           for (final p in _livekitRoom!.remoteParticipants.values) {
+            final isSantri = p.identity.startsWith('santri');
             final isGuruParticipant = p.identity.startsWith('guru') ||
-                (!p.identity.startsWith('santri')) ||
-                (_livekitRoom!.remoteParticipants.length == 1 && !widget.isGuru);
+                (!isSantri && !_halaqohRoster.containsKey(_normalizeParticipantKey(p.identity)));
             if (isGuruParticipant) {
               for (final pub in p.videoTrackPublications) {
-                if (pub.track != null && pub.track is VideoTrack) {
+                if (pub.track != null && pub.track is VideoTrack && !pub.muted) {
                   return pub.track as VideoTrack;
                 }
               }
             }
           }
         }
-        return _isRemoteGuruCameraOn ? _remoteVideoTrack : null;
+        return _isRemoteGuruCameraOn ? _guruRemoteVideoTrack : null;
       }
     } else {
       // Santri / Qari' yang sedang tilawah (Active Reciter)
@@ -4480,14 +4516,16 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             for (final p in _livekitRoom!.remoteParticipants.values) {
               if (p.identity.startsWith('santri')) {
                 for (final pub in p.videoTrackPublications) {
-                  if (pub.track != null && pub.track is VideoTrack) {
+                  if (pub.track != null && pub.track is VideoTrack && !pub.muted) {
                     return pub.track as VideoTrack;
                   }
                 }
               }
             }
           }
-          return _isRemoteSantriCameraOn ? _remoteVideoTrack : null;
+          return _isRemoteSantriCameraOn
+              ? (_studentRemoteVideoTracks.values.firstOrNull ?? _remoteVideoTrack)
+              : null;
         }
       } else {
         // Mode Halaqoh Multi-Peserta
@@ -4503,7 +4541,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         // Cek apakah santri yang sedang dipanggil menyalakan kamera
         final targetKey = _normalizeParticipantKey(_spotlightedStudentId ?? _spotlightedStudentName ?? '');
         final targetNameKey = _normalizeParticipantKey(_spotlightedStudentName ?? '');
-        final spotlightedParticipant = _halaqohRoster[targetKey];
+        final spotlightedParticipant = _halaqohRoster[targetKey] ?? _halaqohRoster[targetNameKey];
         final isSpotlightedCamOn = spotlightedParticipant?.isCameraOn ?? _isRemoteSantriCameraOn;
         if (!isSpotlightedCamOn) return null;
 
@@ -4520,25 +4558,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
             if (isTarget) {
               for (final pub in p.videoTrackPublications) {
-                if (pub.track != null && pub.track is VideoTrack) {
-                  return pub.track as VideoTrack;
-                }
-              }
-            }
-          }
-
-          // 2. Fallback: jika ada remote santri yang memiliki video track aktif
-          for (final p in _livekitRoom!.remoteParticipants.values) {
-            if (p.identity.startsWith('santri')) {
-              for (final pub in p.videoTrackPublications) {
-                if (pub.track != null && pub.track is VideoTrack) {
+                if (pub.track != null && pub.track is VideoTrack && !pub.muted) {
                   return pub.track as VideoTrack;
                 }
               }
             }
           }
         }
-        return _remoteVideoTrack;
+        return _studentRemoteVideoTracks[targetKey] ?? _studentRemoteVideoTracks[targetNameKey];
       }
     }
   }
