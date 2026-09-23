@@ -1529,8 +1529,22 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         activePdf: _activePdf,
         isTeacher: widget.isGuru,
         syncState: _pdfSyncState,
+        strokes: _drawingStrokes,
+        currentStroke: _currentDrawingStroke,
+        laserData: _activeLaserData,
+        currentTool: _activeAnnotationTool,
+        selectedColor: _activeAnnotationColor,
+        strokeWidth: 3.5,
+        isDrawingActive: _isDrawingActive,
+        canvasUpdateNotifier: _canvasUpdateNotifier,
         onPdfSwitched: _onPdfSwitched,
         onSyncStateChanged: _onPdfSyncStateChanged,
+        onStrokeStart: _onStrokeStart,
+        onStrokeUpdate: _onStrokeUpdate,
+        onStrokeEnd: _onStrokeEnd,
+        onStrokeErased: _onStrokeErased,
+        onLaserPointerMoved: _onLaserMoved,
+        onLaserPointerEnded: _onLaserEnded,
         onClosePdf: _closeMushafOrWhiteboard,
       ),
     );
@@ -5104,8 +5118,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ),
 
-            // 3. Floating Annotation Toolbar untuk Guru (Hanya Muncul saat Mode Mushaf atau Whiteboard)
-            if (widget.isGuru && _canvasMode != TalaqqiCanvasMode.pdf)
+            // 3. Floating Annotation Toolbar untuk Guru (Terletak Rapi di Pojok Kanan Bawah agar Tidak Menutupi Teks Quran)
+            if (widget.isGuru)
               Positioned(
                 bottom: (isLandscape && MediaQuery.of(context).size.height < 560)
                     ? 58
@@ -5134,10 +5148,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ),
 
-            // 4. Live Anotasi / Whiteboard Badge untuk Santri (Hanya Mode Mushaf / Whiteboard)
+            // 4. Live Anotasi / Whiteboard Badge untuk Santri (Non-Intrusive Pojok Kanan Bawah)
             if (!widget.isGuru &&
                 _isMushafOpen &&
-                _canvasMode != TalaqqiCanvasMode.pdf &&
                 (_drawingStrokes.isNotEmpty ||
                     _canvasMode == TalaqqiCanvasMode.whiteboard))
               Positioned(
