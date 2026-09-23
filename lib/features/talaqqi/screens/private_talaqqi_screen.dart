@@ -177,9 +177,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   SessionPdfItem? _activePdf;
   PdfSyncState _pdfSyncState = const PdfSyncState();
   // Halaman PDF aktif — ditracking di parent agar canvas filter bisa bekerja
-  // tanpa harus masuk ke dalam InteractivePdfViewer (pola Mushaf/Whiteboard)
   int _pdfCurrentPage = 1;
-  double _pdfAspectRatio = 1.0 / 1.4142; // Aspect ratio halaman PDF untuk kanvas presisi multi-device
 
   // Alat Anotasi Interaktif Ter-normalisasi (Pena, Stabilo, Laser Pointer, Penghapus)
   List<DrawingStroke> _drawingStrokes = [];
@@ -1421,6 +1419,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       setState(() {
         _isMushafOpen = true;
         _canvasMode = TalaqqiCanvasMode.pdf;
+        _pdfCurrentPage = page;
         if (isDifferentPdf && effectiveUrl.isNotEmpty) {
           _activePdf = SessionPdfItem(
             id: effectiveId,
@@ -1442,6 +1441,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           timestamp: DateTime.now().millisecondsSinceEpoch,
         );
       });
+      _canvasUpdateNotifier.value++;
     }
   }
 
@@ -1540,98 +1540,40 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   Widget _buildPdfViewerStage(BuildContext context) {
     final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
     final bottomOffset = isLandscape ? 68.0 : (widget.isGuru ? 80.0 : 72.0);
-    final pdfId = _activePdf?.id;
 
-    // =====================================================================
-    // ARSITEKTUR FLUID CANVAS MULTI-DEVICE PRESISI (60+ FPS)
-    // 1. PDF Viewer murni me-render tiles tanpa beban widget canvas di dalamnya.
-    // 2. Canvas duduk sebagai sibling mandiri di dalam Center + AspectRatio
-    //    yang persis mengikuti proporsi halaman PDF (_pdfAspectRatio).
-    // 3. Koordinat normalisasi (0.0 - 1.0) 100% presisi lintas HP & Laptop,
-    //    dan performa goresan secepat & seringan Mushaf/Whiteboard (60 FPS).
-    // =====================================================================
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 1. PDF Viewer: Tile rendering, zoom, pan, sync
-        Positioned.fill(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: InteractivePdfViewer(
-              bottomOffset: bottomOffset,
-              pdfList: _sessionPdfs,
-              activePdf: _activePdf,
-              isTeacher: widget.isGuru,
-              syncState: _pdfSyncState,
-              isDrawingActive: _isDrawingActive,
-              onPdfSwitched: _onPdfSwitched,
-              onSyncStateChanged: _onPdfSyncStateChanged,
-              onAspectRatioLoaded: (ratio) {
-                if ((_pdfAspectRatio - ratio).abs() > 0.01) {
-                  setState(() => _pdfAspectRatio = ratio);
-                }
-              },
-              onPageChanged: (page) {
-                if (_pdfCurrentPage != page) {
-                  setState(() => _pdfCurrentPage = page);
-                  _canvasUpdateNotifier.value++;
-                }
-              },
-              onClosePdf: _closeMushafOrWhiteboard,
-            ),
-          ),
-        ),
-
-        // 2. Kanvas Anotasi Berpresisi Halaman PDF (Super Ringan & Fluid 60 FPS)
-        if (pdfId != null)
-          Positioned.fill(
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: _pdfAspectRatio,
-                child: ValueListenableBuilder<int>(
-                  valueListenable: _canvasUpdateNotifier,
-                  builder: (context, _, __) {
-                    final dynStrokes = _drawingStrokes
-                        .where((s) => s.pdfId == pdfId && s.pageNumber == _pdfCurrentPage)
-                        .toList();
-                    final dynCurStroke = (_currentDrawingStroke != null &&
-                            _currentDrawingStroke!.pdfId == pdfId &&
-                            _currentDrawingStroke!.pageNumber == _pdfCurrentPage)
-                        ? _currentDrawingStroke
-                        : null;
-                    final dynLaser = (_activeLaserData != null &&
-                            _activeLaserData!.isActive &&
-                            _activeLaserData!.pdfId == pdfId &&
-                            _activeLaserData!.pageNumber == _pdfCurrentPage)
-                        ? _activeLaserData
-                        : null;
-
-                    return RepaintBoundary(
-                      child: InteractiveDrawingCanvas(
-                        strokes: dynStrokes,
-                        currentStroke: dynCurStroke,
-                        laserData: dynLaser,
-                        isInteractive: widget.isGuru && _isDrawingActive,
-                        isVisible: _isStrokesVisible,
-                        currentTool: _activeAnnotationTool,
-                        selectedColor: _activeAnnotationColor,
-                        strokeWidth: 3.5,
-                        pageNumber: _pdfCurrentPage,
-                        pdfId: pdfId,
-                        onStrokeStart: _onStrokeStart,
-                        onStrokeUpdate: _onStrokeUpdate,
-                        onStrokeEnd: _onStrokeEnd,
-                        onStrokeErased: _onStrokeErased,
-                        onLaserPointerMoved: _onLaserMoved,
-                        onLaserPointerEnded: _onLaserEnded,
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-      ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: InteractivePdfViewer(
+        bottomOffset: bottomOffset,
+        pdfList: _sessionPdfs,
+        activePdf: _activePdf,
+        isTeacher: widget.isGuru,
+        syncState: _pdfSyncState,
+        isDrawingActive: _isDrawingActive,
+        drawingStrokes: _drawingStrokes,
+        currentDrawingStroke: _currentDrawingStroke,
+        activeLaserData: _activeLaserData,
+        canvasUpdateNotifier: _canvasUpdateNotifier,
+        isStrokesVisible: _isStrokesVisible,
+        currentTool: _activeAnnotationTool,
+        selectedColor: _activeAnnotationColor,
+        strokeWidth: 3.5,
+        onStrokeStart: _onStrokeStart,
+        onStrokeUpdate: _onStrokeUpdate,
+        onStrokeEnd: _onStrokeEnd,
+        onStrokeErased: _onStrokeErased,
+        onLaserPointerMoved: _onLaserMoved,
+        onLaserPointerEnded: _onLaserEnded,
+        onPdfSwitched: _onPdfSwitched,
+        onSyncStateChanged: _onPdfSyncStateChanged,
+        onPageChanged: (page) {
+          if (_pdfCurrentPage != page) {
+            setState(() => _pdfCurrentPage = page);
+            _canvasUpdateNotifier.value++;
+          }
+        },
+        onClosePdf: _closeMushafOrWhiteboard,
+      ),
     );
   }
 

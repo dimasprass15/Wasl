@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
+import '../models/annotation_model.dart';
 import '../models/pdf_session_model.dart';
+import 'interactive_drawing_canvas.dart';
 
-/// Widget Viewer PDF Interaktif dengan Sinkronisasi Real-Time
-/// Canvas anotasi diletakkan sebagai sibling di luar widget ini (di _buildPdfViewerStage)
-/// dengan AspectRatio yang presisi sehingga performa drawing setara 60+ FPS (ringan seperti Whiteboard/Mushaf)
-/// dan koordinat 100% presisi antar perangkat (HP & Laptop).
+/// Widget Viewer PDF Interaktif dengan Sinkronisasi Real-Time & Anotasi per-Halaman
+/// Menggunakan pageOverlaysBuilder agar setiap halaman PDF memiliki layer kanvas tersendiri
+/// dengan referenceSize = pageRect.size (menjamin presisi 100% konsisten di HP & Laptop).
 class InteractivePdfViewer extends StatefulWidget {
   final List<SessionPdfItem> pdfList;
   final SessionPdfItem? activePdf;
@@ -14,11 +15,28 @@ class InteractivePdfViewer extends StatefulWidget {
   final bool isDrawingActive;
   final double? bottomOffset;
 
+  // Anotasi & Canvas
+  final List<DrawingStroke> drawingStrokes;
+  final DrawingStroke? currentDrawingStroke;
+  final LaserPointerData? activeLaserData;
+  final ValueNotifier<int>? canvasUpdateNotifier;
+  final bool isStrokesVisible;
+  final AnnotationToolType currentTool;
+  final Color selectedColor;
+  final double strokeWidth;
+
+  // Callbacks Anotasi
+  final ValueChanged<DrawingStroke>? onStrokeStart;
+  final ValueChanged<DrawingStroke>? onStrokeUpdate;
+  final ValueChanged<DrawingStroke>? onStrokeEnd;
+  final ValueChanged<String>? onStrokeErased;
+  final ValueChanged<LaserPointerData>? onLaserPointerMoved;
+  final VoidCallback? onLaserPointerEnded;
+
   // Callback dari Ustadz
   final ValueChanged<SessionPdfItem>? onPdfSwitched;
   final ValueChanged<PdfSyncState>? onSyncStateChanged;
   final ValueChanged<int>? onPageChanged;
-  final ValueChanged<double>? onAspectRatioLoaded;
   final VoidCallback? onClosePdf;
 
   const InteractivePdfViewer({
@@ -29,10 +47,23 @@ class InteractivePdfViewer extends StatefulWidget {
     required this.syncState,
     this.isDrawingActive = false,
     this.bottomOffset,
+    this.drawingStrokes = const [],
+    this.currentDrawingStroke,
+    this.activeLaserData,
+    this.canvasUpdateNotifier,
+    this.isStrokesVisible = true,
+    this.currentTool = AnnotationToolType.pen,
+    this.selectedColor = const Color(0xFFF59E0B),
+    this.strokeWidth = 3.5,
+    this.onStrokeStart,
+    this.onStrokeUpdate,
+    this.onStrokeEnd,
+    this.onStrokeErased,
+    this.onLaserPointerMoved,
+    this.onLaserPointerEnded,
     this.onPdfSwitched,
     this.onSyncStateChanged,
     this.onPageChanged,
-    this.onAspectRatioLoaded,
     this.onClosePdf,
   });
 
@@ -475,6 +506,56 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
     );
   }
 
+  List<Widget> _buildPageOverlays(BuildContext context, Rect pageRect, PdfPage page, SessionPdfItem pdf) {
+    if (widget.canvasUpdateNotifier == null) return const [];
+    return [
+      Positioned.fill(
+        child: ValueListenableBuilder<int>(
+          valueListenable: widget.canvasUpdateNotifier!,
+          builder: (context, _, __) {
+            final pageNum = page.pageNumber;
+            final dynStrokes = widget.drawingStrokes
+                .where((s) => s.pdfId == pdf.id && s.pageNumber == pageNum)
+                .toList();
+            final dynCurStroke = (widget.currentDrawingStroke != null &&
+                    widget.currentDrawingStroke!.pdfId == pdf.id &&
+                    widget.currentDrawingStroke!.pageNumber == pageNum)
+                ? widget.currentDrawingStroke
+                : null;
+            final dynLaser = (widget.activeLaserData != null &&
+                    widget.activeLaserData!.isActive &&
+                    widget.activeLaserData!.pdfId == pdf.id &&
+                    widget.activeLaserData!.pageNumber == pageNum)
+                ? widget.activeLaserData
+                : null;
+
+            return RepaintBoundary(
+              child: InteractiveDrawingCanvas(
+                strokes: dynStrokes,
+                currentStroke: dynCurStroke,
+                laserData: dynLaser,
+                isInteractive: widget.isTeacher && widget.isDrawingActive,
+                isVisible: widget.isStrokesVisible,
+                currentTool: widget.currentTool,
+                selectedColor: widget.selectedColor,
+                strokeWidth: widget.strokeWidth,
+                pageNumber: pageNum,
+                pdfId: pdf.id,
+                referenceSize: pageRect.size,
+                onStrokeStart: widget.onStrokeStart,
+                onStrokeUpdate: widget.onStrokeUpdate,
+                onStrokeEnd: widget.onStrokeEnd,
+                onStrokeErased: widget.onStrokeErased,
+                onLaserPointerMoved: widget.onLaserPointerMoved,
+                onLaserPointerEnded: widget.onLaserPointerEnded,
+              ),
+            );
+          },
+        ),
+      ),
+    ];
+  }
+
   Widget _buildPdfContent(SessionPdfItem pdf) {
     // Saat drawing aktif, matikan gesture scroll/zoom PDF agar tidak konflik dengan canvas
     final allowPdfGestures = !widget.isDrawingActive;
@@ -491,16 +572,12 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           scaleEnabled: allowPdfGestures,
           maxScale: 3.5,
           minScale: 0.8,
+          pageOverlaysBuilder: (context, pageRect, page) =>
+              _buildPageOverlays(context, pageRect, page, pdf),
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
             });
-            if (document.pages.isNotEmpty) {
-              final page = document.pages.first;
-              if (page.height > 0) {
-                widget.onAspectRatioLoaded?.call(page.width / page.height);
-              }
-            }
             widget.onPageChanged?.call(_currentPage);
             if (widget.isTeacher) {
               _notifySync(page: _currentPage);
@@ -535,16 +612,12 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           scaleEnabled: allowPdfGestures,
           maxScale: 3.5,
           minScale: 0.8,
+          pageOverlaysBuilder: (context, pageRect, page) =>
+              _buildPageOverlays(context, pageRect, page, pdf),
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
             });
-            if (document.pages.isNotEmpty) {
-              final page = document.pages.first;
-              if (page.height > 0) {
-                widget.onAspectRatioLoaded?.call(page.width / page.height);
-              }
-            }
             widget.onPageChanged?.call(_currentPage);
             if (widget.isTeacher) {
               _notifySync(page: _currentPage);
