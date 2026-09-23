@@ -9,6 +9,7 @@ import '../../../core/widgets/theme_toggle_button.dart';
 import '../../student/screens/student_home_screen.dart';
 import '../../teacher/screens/teacher_home_screen.dart';
 import '../../talaqqi/screens/private_talaqqi_screen.dart';
+import '../../talaqqi/screens/halaqoh_talaqqi_screen.dart';
 
 class ActivationScreen extends StatefulWidget {
   final String? pendingOrgId;
@@ -167,17 +168,28 @@ class _ActivationScreenState extends State<ActivationScreen> {
                   onPressed: () {
                     Navigator.pop(context); // Close dialog
                     if (pendingClass != null) {
+                      final pClassType = pendingClass['classType'] ?? 'halaqoh';
+                      final isHalaqoh = pClassType.toString().toLowerCase() == 'halaqoh';
                       Navigator.pushReplacement(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => PrivateTalaqqiScreen(
-                            guruName: isTeacher ? name : (pendingClass['teacherName']?.isNotEmpty == true ? pendingClass['teacherName']! : 'Ustadz Pengampu'),
-                            orgName: pendingClass['orgName']?.isNotEmpty == true ? pendingClass['orgName']! : orgName,
-                            santriName: isTeacher ? '' : name,
-                            orgId: pendingClass['orgId'],
-                            isGuru: isTeacher,
-                            classType: pendingClass['classType'] ?? 'halaqoh',
-                          ),
+                          builder: (context) => isHalaqoh
+                              ? HalaqohTalaqqiScreen(
+                                  guruName: isTeacher ? name : (pendingClass['teacherName']?.isNotEmpty == true ? pendingClass['teacherName']! : 'Ustadz Pengampu'),
+                                  orgName: pendingClass['orgName']?.isNotEmpty == true ? pendingClass['orgName']! : orgName,
+                                  santriName: isTeacher ? '' : name,
+                                  orgId: pendingClass['orgId'],
+                                  isGuru: isTeacher,
+                                  classType: pClassType,
+                                )
+                              : PrivateTalaqqiScreen(
+                                  guruName: isTeacher ? name : (pendingClass['teacherName']?.isNotEmpty == true ? pendingClass['teacherName']! : 'Ustadz Pengampu'),
+                                  orgName: pendingClass['orgName']?.isNotEmpty == true ? pendingClass['orgName']! : orgName,
+                                  santriName: isTeacher ? '' : name,
+                                  orgId: pendingClass['orgId'],
+                                  isGuru: isTeacher,
+                                  classType: pClassType,
+                                ),
                         ),
                       );
                     } else {

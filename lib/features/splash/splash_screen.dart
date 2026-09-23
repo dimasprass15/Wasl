@@ -8,6 +8,7 @@ import '../auth/screens/activation_screen.dart';
 import '../student/screens/student_home_screen.dart';
 import '../teacher/screens/teacher_home_screen.dart';
 import '../talaqqi/screens/private_talaqqi_screen.dart';
+import '../talaqqi/screens/halaqoh_talaqqi_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -103,14 +104,24 @@ class _SplashScreenState extends State<SplashScreen>
                 : (orgName ?? 'Lembaga Wasl');
             final isGuru = role == 'ustadz';
 
-            targetScreen = PrivateTalaqqiScreen(
-              guruName: isGuru ? displayName : targetTeacher,
-              orgName: targetOrgName,
-              santriName: isGuru ? '' : displayName,
-              orgId: targetOrgId,
-              isGuru: isGuru,
-              classType: targetClassType,
-            );
+            final isHalaqoh = targetClassType.toLowerCase() == 'halaqoh';
+            targetScreen = isHalaqoh
+                ? HalaqohTalaqqiScreen(
+                    guruName: isGuru ? displayName : targetTeacher,
+                    orgName: targetOrgName,
+                    santriName: isGuru ? '' : displayName,
+                    orgId: targetOrgId,
+                    isGuru: isGuru,
+                    classType: targetClassType,
+                  )
+                : PrivateTalaqqiScreen(
+                    guruName: isGuru ? displayName : targetTeacher,
+                    orgName: targetOrgName,
+                    santriName: isGuru ? '' : displayName,
+                    orgId: targetOrgId,
+                    isGuru: isGuru,
+                    classType: targetClassType,
+                  );
           } else {
             // BELUM AKTIVASI -> Simpan tautan tertunda & Arahkan ke Layar Aktivasi
             await DeepLinkService.savePendingClassJoin(deepLinkParams);

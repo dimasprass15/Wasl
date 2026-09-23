@@ -8,6 +8,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
 import '../../talaqqi/screens/private_talaqqi_screen.dart';
+import '../../talaqqi/screens/halaqoh_talaqqi_screen.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   final String? initialDisplayName;
@@ -521,14 +522,23 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => PrivateTalaqqiScreen(
-          guruName: _activeTeacherName,
-          orgName: _orgName,
-          santriName: _displayName,
-          orgId: _orgId,
-          isGuru: false,
-          classType: _activeClassType,
-        ),
+        builder: (context) => isHalaqoh
+            ? HalaqohTalaqqiScreen(
+                guruName: _activeTeacherName,
+                orgName: _orgName,
+                santriName: _displayName,
+                orgId: _orgId,
+                isGuru: false,
+                classType: _activeClassType,
+              )
+            : PrivateTalaqqiScreen(
+                guruName: _activeTeacherName,
+                orgName: _orgName,
+                santriName: _displayName,
+                orgId: _orgId,
+                isGuru: false,
+                classType: _activeClassType,
+              ),
       ),
     );
     if (mounted) {

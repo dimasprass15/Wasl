@@ -11,6 +11,7 @@ import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
 import '../../talaqqi/models/pdf_session_model.dart';
 import '../../talaqqi/screens/private_talaqqi_screen.dart';
+import '../../talaqqi/screens/halaqoh_talaqqi_screen.dart';
 import '../widgets/share_class_modal.dart';
 
 class TeacherHomeScreen extends StatefulWidget {
@@ -599,16 +600,27 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   void _toggleLiveSession() {
     _lastSessionEndedTime = null; // Reset saat Guru membuka sesi baru
     final targetClassType = _isSessionLive ? _activeSessionClassType : _selectedClassType;
+    final isHalaqoh = targetClassType.toLowerCase() == 'halaqoh';
+
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => PrivateTalaqqiScreen(
-          guruName: _displayName,
-          orgName: _orgName,
-          orgId: _orgId,
-          isGuru: true,
-          classType: targetClassType,
-          initialPdfs: List.from(_uploadedPdfs),
-        ),
+        builder: (context) => isHalaqoh
+            ? HalaqohTalaqqiScreen(
+                guruName: _displayName,
+                orgName: _orgName,
+                orgId: _orgId,
+                isGuru: true,
+                classType: targetClassType,
+                initialPdfs: List.from(_uploadedPdfs),
+              )
+            : PrivateTalaqqiScreen(
+                guruName: _displayName,
+                orgName: _orgName,
+                orgId: _orgId,
+                isGuru: true,
+                classType: targetClassType,
+                initialPdfs: List.from(_uploadedPdfs),
+              ),
       ),
     ).then((endedSession) {
       if (mounted) {
