@@ -91,7 +91,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       }
       if (dt != null) {
         final diff = DateTime.now().toUtc().difference(dt).inSeconds;
-        return diff <= 120 && diff >= -60;
+        return diff <= 86400; // Allow live session up to 24h
       }
     } catch (_) {}
     return true;

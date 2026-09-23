@@ -967,9 +967,13 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
           });
         }
         if (active['teacher_name'] != null && (active['teacher_name'] as String).isNotEmpty) {
-          setState(() {
-            _remoteGuruName = active['teacher_name'];
-          });
+          final tName = (active['teacher_name'] as String).trim();
+          final myKey = _normalizeParticipantKey(widget.santriName);
+          if (_normalizeParticipantKey(tName) != myKey && !tName.toLowerCase().startsWith('santri')) {
+            setState(() {
+              _remoteGuruName = tName;
+            });
+          }
         }
         if (active.containsKey('teacher_mic_on')) {
           setState(() {
@@ -1052,8 +1056,12 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
               _recordTeacherHeartbeat();
             }
 
-            final newTeacherName = (data['teacher_name'] as String?)?.isNotEmpty == true
-                ? (data['teacher_name'] as String).trim()
+            final rawTeacherName = (data['teacher_name'] as String?)?.trim() ?? '';
+            final myKey = _normalizeParticipantKey(widget.santriName);
+            final newTeacherName = (rawTeacherName.isNotEmpty &&
+                    _normalizeParticipantKey(rawTeacherName) != myKey &&
+                    !rawTeacherName.toLowerCase().startsWith('santri'))
+                ? rawTeacherName
                 : _remoteGuruName;
             final newIsLive = hasGuruInLivekit || isLiveInPayload;
             final newMicOn = data.containsKey('teacher_mic_on') ? data['teacher_mic_on'] == true : _isRemoteGuruMicOn;
@@ -1817,9 +1825,13 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
             final hasGuruInLivekit = _livekitRoom?.remoteParticipants.values.any(
                     (p) => _isGuruParticipant(p)) ??
                 false;
+            final rawTName = (data['teacher_name'] as String?)?.trim() ?? '';
+            final myKey = _normalizeParticipantKey(widget.santriName);
             setState(() {
-              if (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty) {
-                _remoteGuruName = (data['teacher_name'] as String).trim();
+              if (rawTName.isNotEmpty &&
+                  _normalizeParticipantKey(rawTName) != myKey &&
+                  !rawTName.toLowerCase().startsWith('santri')) {
+                _remoteGuruName = rawTName;
               }
               _isRemoteGuruLive = hasGuruInLivekit || (data['is_live'] == true);
               if (data.containsKey('teacher_mic_on')) {
@@ -2195,9 +2207,13 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         final hasGuruInLivekit = _livekitRoom?.remoteParticipants.values.any(
                 (p) => _isGuruParticipant(p)) ??
             false;
+        final rawTName = (data['teacher_name'] as String?)?.trim() ?? '';
+        final myKey = _normalizeParticipantKey(widget.santriName);
         setState(() {
-          if (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty) {
-            _remoteGuruName = (data['teacher_name'] as String).trim();
+          if (rawTName.isNotEmpty &&
+              _normalizeParticipantKey(rawTName) != myKey &&
+              !rawTName.toLowerCase().startsWith('santri')) {
+            _remoteGuruName = rawTName;
           }
           _isRemoteGuruLive = hasGuruInLivekit || (data['is_live'] == true);
           if (data.containsKey('teacher_mic_on')) {
@@ -2607,7 +2623,10 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 _reconnectTimer?.cancel();
                 _teacherDisconnectedSeconds = 0;
                 final cleanTeacherName = _cleanParticipantDisplayName(event.participant.name);
-                if (cleanTeacherName.isNotEmpty) {
+                final myKey = _normalizeParticipantKey(widget.santriName);
+                if (cleanTeacherName.isNotEmpty &&
+                    _normalizeParticipantKey(cleanTeacherName) != myKey &&
+                    !cleanTeacherName.toLowerCase().startsWith('santri')) {
                   _remoteGuruName = cleanTeacherName;
                 }
               }
@@ -2742,7 +2761,10 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
           _isRemoteGuruLive = true;
           _remoteConnectionQuality = p.connectionQuality;
           final cleanTeacherName = _cleanParticipantDisplayName(p.name);
-          if (cleanTeacherName.isNotEmpty) {
+          final myKey = _normalizeParticipantKey(widget.santriName);
+          if (cleanTeacherName.isNotEmpty &&
+              _normalizeParticipantKey(cleanTeacherName) != myKey &&
+              !cleanTeacherName.toLowerCase().startsWith('santri')) {
             _remoteGuruName = cleanTeacherName;
           }
         }
@@ -4313,9 +4335,9 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
       return _buildSoloParticipantStage(context, isTeacher: true);
     }
 
-    // Jika Santri masuk sebelum Guru aktif -> Full Tampilan Solo Santri
+    // Jika Santri masuk sebelum Guru aktif -> Tampilkan Kartu Solo Ustadz (Menunggu Ustadz...)
     if (!widget.isGuru && !_isRemoteGuruLive) {
-      return _buildSoloParticipantStage(context, isTeacher: false);
+      return _buildSoloParticipantStage(context, isTeacher: true);
     }
 
     // Jika keduanya sudah masuk -> Dual-Participant Studio Berdampingan!
