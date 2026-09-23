@@ -80,6 +80,23 @@
   ],
   "organizations": [
     {
+      "id": "7d15fa5a-e488-42e7-b15b-1ec3f6ca273b",
+      "batch_id": "b0428e2c-645e-401a-a1c2-9d352a6f8ff5",
+      "name": "Tahseena",
+      "org_type": "personal",
+      "package_type": "trial_3_days",
+      "pic_name": "Adimas",
+      "pic_phone": "-",
+      "max_teachers": 1,
+      "expired_at": "2026-10-22T16:14:22.796+00:00",
+      "is_active": true,
+      "created_at": "2026-09-22T16:14:35.173299+00:00",
+      "updated_at": "2026-09-22T16:14:35.173299+00:00",
+      "teacher_code": "GURU-TAHS-SDKV2W",
+      "student_code": "SANTRI-TAHS-U3537T",
+      "bound_teachers_count": 1
+    },
+    {
       "id": "ccc6ae2f-9804-4ab0-a6df-11366afddf0e",
       "batch_id": "b0428e2c-645e-401a-a1c2-9d352a6f8ff5",
       "name": "Abu Salahuddin",
@@ -94,7 +111,7 @@
       "updated_at": "2026-09-21T12:42:02.310178+00:00",
       "teacher_code": "GURU-AS-HM74B4",
       "student_code": "SANTRI-AS-4YV4D2",
-      "bound_teachers_count": 1
+      "bound_teachers_count": 0
     },
     {
       "id": "7bea3ede-5b98-4df4-85e4-db62e7322c9a",
@@ -129,26 +146,17 @@
       "teacher_code": "GURU-UH-6ZV5MP",
       "student_code": "SANTRI-UH-QZ7893",
       "bound_teachers_count": 1
-    },
-    {
-      "id": "75a56524-9a39-460f-97a1-355f62d0ff96",
-      "batch_id": "3804a1e2-e16a-4dc8-b5e2-d38bbbc13955",
-      "name": "Tahseena",
-      "org_type": "personal",
-      "package_type": "trial_3_days",
-      "pic_name": "Adimas",
-      "pic_phone": "6285797241470",
-      "max_teachers": 1,
-      "expired_at": "2026-09-22T15:50:28.081+00:00",
-      "is_active": true,
-      "created_at": "2026-09-19T15:50:36.952352+00:00",
-      "updated_at": "2026-09-19T15:50:36.952352+00:00",
-      "teacher_code": "GURU-TAHS-7CPGCZ",
-      "student_code": "SANTRI-TAHS-3A897Y",
-      "bound_teachers_count": 0
     }
   ],
   "devices": [
+    {
+      "id": "63f7a297-e74b-4b26-9aef-abf5c9ef0963",
+      "org_id": "7d15fa5a-e488-42e7-b15b-1ec3f6ca273b",
+      "device_id": "WEB-03b8bed622b646bf",
+      "is_active": true,
+      "bound_at": "2026-09-22T16:14:56.988473+00:00",
+      "org_name": "Tahseena"
+    },
     {
       "id": "1fad4731-7893-4bea-92e9-a246f9eac8b2",
       "org_id": "7bea3ede-5b98-4df4-85e4-db62e7322c9a",
@@ -156,14 +164,6 @@
       "is_active": true,
       "bound_at": "2026-09-22T06:36:55.853104+00:00",
       "org_name": "RuangQuran"
-    },
-    {
-      "id": "3e1917ba-af0c-479b-9257-ed2b7bb464c2",
-      "org_id": "ccc6ae2f-9804-4ab0-a6df-11366afddf0e",
-      "device_id": "AND-TP1A.220624.014-V2110",
-      "is_active": true,
-      "bound_at": "2026-09-21T23:04:19.512477+00:00",
-      "org_name": "Abu Salahuddin"
     },
     {
       "id": "b6147a97-1640-43ed-90cb-b27a0c768fb1",

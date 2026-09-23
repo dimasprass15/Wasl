@@ -1,34 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:pdfrx/pdfrx.dart';
-import '../models/annotation_model.dart';
 import '../models/pdf_session_model.dart';
-import 'interactive_drawing_canvas.dart';
 
-/// Widget Viewer PDF Interaktif dengan Lapisan Anotasi & Sinkronisasi Real-Time
+/// Widget Viewer PDF Interaktif dengan Sinkronisasi Real-Time (Murni Dokumen PDF tanpa Anotasi)
 class InteractivePdfViewer extends StatefulWidget {
   final List<SessionPdfItem> pdfList;
   final SessionPdfItem? activePdf;
   final bool isTeacher;
   final PdfSyncState syncState;
-  final List<DrawingStroke> strokes;
-  final DrawingStroke? currentStroke;
-  final LaserPointerData? laserData;
-  final AnnotationToolType currentTool;
-  final Color selectedColor;
-  final double strokeWidth;
-  final bool isDrawingActive;
-  final ValueNotifier<int>? canvasUpdateNotifier;
   final double? bottomOffset;
 
   // Callback dari Ustadz
   final ValueChanged<SessionPdfItem>? onPdfSwitched;
   final ValueChanged<PdfSyncState>? onSyncStateChanged;
-  final ValueChanged<DrawingStroke>? onStrokeStart;
-  final ValueChanged<DrawingStroke>? onStrokeUpdate;
-  final ValueChanged<DrawingStroke>? onStrokeEnd;
-  final ValueChanged<String>? onStrokeErased;
-  final ValueChanged<LaserPointerData>? onLaserPointerMoved;
-  final VoidCallback? onLaserPointerEnded;
   final VoidCallback? onClosePdf;
 
   const InteractivePdfViewer({
@@ -37,23 +21,9 @@ class InteractivePdfViewer extends StatefulWidget {
     required this.activePdf,
     required this.isTeacher,
     required this.syncState,
-    required this.strokes,
-    this.currentStroke,
-    this.laserData,
-    this.currentTool = AnnotationToolType.pen,
-    this.selectedColor = const Color(0xFFF59E0B),
-    this.strokeWidth = 3.5,
-    this.isDrawingActive = true,
-    this.canvasUpdateNotifier,
     this.bottomOffset,
     this.onPdfSwitched,
     this.onSyncStateChanged,
-    this.onStrokeStart,
-    this.onStrokeUpdate,
-    this.onStrokeEnd,
-    this.onStrokeErased,
-    this.onLaserPointerMoved,
-    this.onLaserPointerEnded,
     this.onClosePdf,
   });
 
@@ -242,63 +212,12 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       color: const Color(0xFF0F172A),
       child: Stack(
         children: [
-          // 1. PDF Viewer Layer (Diisolasi GPU Cache agar hemat baterai & tidak re-render saat coret)
+          // 1. PDF Viewer Layer (Murni render PDF, pan & zoom selalu aktif dan responsif)
           Positioned.fill(
-            child: RepaintBoundary(
-              child: _buildPdfContent(pdf),
-            ),
+            child: _buildPdfContent(pdf),
           ),
 
-          // 2. Lapisan Anotasi Interaktif (Coretan & Laser terisolasi di layer GPU sendiri & Repaint Realtime)
-          if (widget.canvasUpdateNotifier != null)
-            Positioned.fill(
-              child: ValueListenableBuilder<int>(
-                valueListenable: widget.canvasUpdateNotifier!,
-                builder: (context, _, __) {
-                  return RepaintBoundary(
-                    child: InteractiveDrawingCanvas(
-                      strokes: widget.strokes,
-                      currentStroke: widget.currentStroke,
-                      laserData: widget.laserData,
-                      isInteractive: widget.isTeacher && widget.isDrawingActive,
-                      isVisible: true,
-                      currentTool: widget.currentTool,
-                      selectedColor: widget.selectedColor,
-                      strokeWidth: widget.strokeWidth,
-                      onStrokeStart: widget.onStrokeStart,
-                      onStrokeUpdate: widget.onStrokeUpdate,
-                      onStrokeEnd: widget.onStrokeEnd,
-                      onStrokeErased: widget.onStrokeErased,
-                      onLaserPointerMoved: widget.onLaserPointerMoved,
-                      onLaserPointerEnded: widget.onLaserPointerEnded,
-                    ),
-                  );
-                },
-              ),
-            )
-          else if (widget.isDrawingActive || widget.strokes.isNotEmpty || widget.laserData != null)
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: InteractiveDrawingCanvas(
-                  strokes: widget.strokes,
-                  currentStroke: widget.currentStroke,
-                  laserData: widget.laserData,
-                  isInteractive: widget.isTeacher && widget.isDrawingActive,
-                  isVisible: true,
-                  currentTool: widget.currentTool,
-                  selectedColor: widget.selectedColor,
-                  strokeWidth: widget.strokeWidth,
-                  onStrokeStart: widget.onStrokeStart,
-                  onStrokeUpdate: widget.onStrokeUpdate,
-                  onStrokeEnd: widget.onStrokeEnd,
-                  onStrokeErased: widget.onStrokeErased,
-                  onLaserPointerMoved: widget.onLaserPointerMoved,
-                  onLaserPointerEnded: widget.onLaserPointerEnded,
-                ),
-              ),
-            ),
-
-          // 3. Header Bar / Top Status Bar
+          // 2. Header Bar / Top Status Bar
           Positioned(
             top: 12,
             left: 12,
@@ -391,7 +310,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
             ),
           ),
 
-          // 4. Bottom Control Bar (Khusus Ustadz)
+          // 3. Bottom Control Bar (Khusus Ustadz)
           if (widget.isTeacher)
             Positioned(
               bottom: widget.bottomOffset ??
@@ -496,8 +415,6 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   }
 
   Widget _buildPdfContent(SessionPdfItem pdf) {
-    final allowPdfGestures = !widget.isDrawingActive;
-
     if (pdf.localBytes != null && pdf.localBytes!.isNotEmpty) {
       return PdfViewer.data(
         pdf.localBytes!,
@@ -506,8 +423,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
         controller: _pdfController,
         params: PdfViewerParams(
           enableTextSelection: false,
-          panEnabled: allowPdfGestures,
-          scaleEnabled: allowPdfGestures,
+          panEnabled: true,
+          scaleEnabled: true,
           maxScale: 3.5,
           minScale: 0.8,
           onViewerReady: (document, controller) {
@@ -542,8 +459,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
         controller: _pdfController,
         params: PdfViewerParams(
           enableTextSelection: false,
-          panEnabled: allowPdfGestures,
-          scaleEnabled: allowPdfGestures,
+          panEnabled: true,
+          scaleEnabled: true,
           maxScale: 3.5,
           minScale: 0.8,
           onViewerReady: (document, controller) {
