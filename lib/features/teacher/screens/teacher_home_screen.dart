@@ -163,7 +163,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       }
       if (dt != null) {
         final diff = DateTime.now().toUtc().difference(dt).inSeconds;
-        return diff <= 45;
+        return diff <= 90;
       }
     } catch (_) {}
     return true;

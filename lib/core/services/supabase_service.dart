@@ -456,10 +456,26 @@ class SupabaseService {
     required bool isOccupied,
     required String studentName,
   }) async {
+    final currentCache = _inMemorySessionCache[orgId] ?? {};
+    final isLive = currentCache['is_live'] ?? true;
+    final classType = currentCache['class_type'] ?? 'private';
+    final teacherName = currentCache['teacher_name'] ?? '';
+    final halaqohTitle = currentCache['halaqoh_title'] ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private');
+
     final payload = {
+      'org_id': orgId,
+      'is_live': isLive,
+      'class_type': classType,
+      'teacher_name': teacherName,
+      'halaqoh_title': halaqohTitle,
       'active_student_count': isOccupied ? 1 : 0,
       'active_student_name': isOccupied ? studentName : '',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+
+    _inMemorySessionCache[orgId] = {
+      ...currentCache,
+      ...payload,
     };
 
     _emitRealtimeEvent(orgId, 'session_occupied', payload);
@@ -495,10 +511,26 @@ class SupabaseService {
     required String? spotlightedStudentId,
     required String? spotlightedStudentName,
   }) async {
+    final currentCache = _inMemorySessionCache[orgId] ?? {};
+    final isLive = currentCache['is_live'] ?? true;
+    final classType = currentCache['class_type'] ?? 'halaqoh';
+    final teacherName = currentCache['teacher_name'] ?? '';
+    final halaqohTitle = currentCache['halaqoh_title'] ?? 'Kelas Halaqoh';
+
     final payload = {
+      'org_id': orgId,
+      'is_live': isLive,
+      'class_type': classType,
+      'teacher_name': teacherName,
+      'halaqoh_title': halaqohTitle,
       'spotlighted_student_id': spotlightedStudentId,
       'spotlighted_student_name': spotlightedStudentName,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+
+    _inMemorySessionCache[orgId] = {
+      ...currentCache,
+      ...payload,
     };
 
     _emitRealtimeEvent(orgId, 'session_spotlight', payload);
@@ -737,15 +769,6 @@ class SupabaseService {
 
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
-          
-          // Jika memory cache lokal mencatat sesi baru saja diakhiri (is_live == false),
-          // cegah race condition atau latensi commit database mengembalikan is_live: true
-          final cached = _inMemorySessionCache[orgId];
-          if (cached != null && cached['is_live'] == false && sessionMap['is_live'] == true) {
-            sessionMap['is_live'] = false;
-            sessionMap['active_student_count'] = 0;
-            sessionMap['active_student_name'] = '';
-          }
 
           // Periksa waktu updated_at: jika lebih dari 75 detik tidak ada heartbeat saat is_live true,
           // anggap sesi telah selesai agar tidak nyangkut.

@@ -39,12 +39,13 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _activeStudentCount = 0;
   String _activeStudentName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
-
+  Timer? _sessionPollTimer;
 
   @override
   void initState() {
     super.initState();
     _loadSessionAndOrgData();
+    _startSessionPolling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         AppUpdateService.showUpdateDialogIfNeeded(context);
@@ -54,8 +55,22 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   @override
   void dispose() {
+    _sessionPollTimer?.cancel();
     _sessionSub?.cancel();
     super.dispose();
+  }
+
+  void _startSessionPolling() {
+    _sessionPollTimer?.cancel();
+    _sessionPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      if (!mounted || _orgId.isEmpty) return;
+      try {
+        final active = await SupabaseService.fetchActiveSession(_orgId);
+        if (active != null && mounted) {
+          _applySessionData(active);
+        }
+      } catch (_) {}
+    });
   }
 
   bool _isSessionPayloadFresh(Map<String, dynamic> data) {
@@ -75,7 +90,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       }
       if (dt != null) {
         final diff = DateTime.now().toUtc().difference(dt).inSeconds;
-        return diff <= 45;
+        return diff <= 90;
       }
     } catch (_) {}
     return true;
@@ -83,7 +98,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-    final isLive = _isSessionPayloadFresh(data);
+    final isLive = data.containsKey('is_live') ? _isSessionPayloadFresh(data) : _isTeacherLive;
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
