@@ -1549,27 +1549,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         activePdf: _activePdf,
         isTeacher: widget.isGuru,
         syncState: _pdfSyncState,
-        isDrawingActive: _isDrawingActive,
-        drawingStrokes: _drawingStrokes,
-        currentDrawingStroke: _currentDrawingStroke,
-        activeLaserData: _activeLaserData,
-        canvasUpdateNotifier: _canvasUpdateNotifier,
-        isStrokesVisible: _isStrokesVisible,
-        currentTool: _activeAnnotationTool,
-        selectedColor: _activeAnnotationColor,
-        strokeWidth: 3.5,
-        onStrokeStart: _onStrokeStart,
-        onStrokeUpdate: _onStrokeUpdate,
-        onStrokeEnd: _onStrokeEnd,
-        onStrokeErased: _onStrokeErased,
-        onLaserPointerMoved: _onLaserMoved,
-        onLaserPointerEnded: _onLaserEnded,
         onPdfSwitched: _onPdfSwitched,
         onSyncStateChanged: _onPdfSyncStateChanged,
         onPageChanged: (page) {
           if (_pdfCurrentPage != page) {
             setState(() => _pdfCurrentPage = page);
-            _canvasUpdateNotifier.value++;
           }
         },
         onClosePdf: _closeMushafOrWhiteboard,
@@ -5076,8 +5060,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             else
               _buildPortraitSplitMushafStage(context, constraints),
 
-            // 2. Banner Indikator Mode Coret Aktif (Hanya saat guru mengaktifkan mode coret)
-            if (widget.isGuru && _isDrawingActive)
+            // 2. Banner Indikator Mode Coret Aktif (Hanya saat guru mengaktifkan mode coret di Mushaf / Whiteboard)
+            if (widget.isGuru && _isDrawingActive && _canvasMode != TalaqqiCanvasMode.pdf)
               Positioned(
                 top: 56,
                 left: 16,
@@ -5149,8 +5133,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ),
 
-            // 3. Floating Annotation Toolbar untuk Guru (Terletak Rapi di Pojok Kanan Bawah agar Tidak Menutupi Teks Quran)
-            if (widget.isGuru)
+            // 3. Floating Annotation Toolbar untuk Guru (Hanya saat di Mushaf / Whiteboard)
+            if (widget.isGuru && _canvasMode != TalaqqiCanvasMode.pdf)
               Positioned(
                 bottom: (isLandscape && MediaQuery.of(context).size.height < 560)
                     ? 58
