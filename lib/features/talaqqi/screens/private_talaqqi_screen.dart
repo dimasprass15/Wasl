@@ -5544,23 +5544,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             ),
 
             // Kanvas Anotasi Papan Tulis Ter-normalisasi
+            // KRITIS: Filter harus exclude PDF strokes (pageNumber != null) AND Mushaf strokes (ayahNumber != null)
+            // Sebelumnya hanya filter ayahNumber == null, sehingga PDF strokes ikut masuk ke whiteboard dan
+            // membebani canvas (lag, stroke salah tempat, tampilan berat).
             ValueListenableBuilder<int>(
               valueListenable: _canvasUpdateNotifier,
               builder: (context, _, __) {
                 return InteractiveDrawingCanvas(
-                  strokes: _drawingStrokes.where((s) => s.ayahNumber == null).toList(),
-                  currentStroke: _currentDrawingStroke?.ayahNumber == null ? _currentDrawingStroke : null,
-              laserData: (_activeLaserData != null && _activeLaserData!.isActive && _activeLaserData!.ayahNumber == null)
-                  ? _activeLaserData
-                  : null,
-              isInteractive: widget.isGuru && _isDrawingActive,
-              isVisible: _isStrokesVisible,
-              currentTool: _activeAnnotationTool,
-              selectedColor: _activeAnnotationColor,
-              onStrokeStart: _onStrokeStart,
-              onStrokeUpdate: _onStrokeUpdate,
-              onStrokeEnd: _onStrokeEnd,
-              onStrokeErased: _onStrokeErased,
+                  strokes: _drawingStrokes.where((s) => s.ayahNumber == null && s.pageNumber == null).toList(),
+                  currentStroke: (_currentDrawingStroke?.ayahNumber == null && _currentDrawingStroke?.pageNumber == null) ? _currentDrawingStroke : null,
+                  laserData: (_activeLaserData != null && _activeLaserData!.isActive && _activeLaserData!.ayahNumber == null && _activeLaserData!.pageNumber == null)
+                      ? _activeLaserData
+                      : null,
+                  isInteractive: widget.isGuru && _isDrawingActive,
+                  isVisible: _isStrokesVisible,
+                  currentTool: _activeAnnotationTool,
+                  selectedColor: _activeAnnotationColor,
+                  onStrokeStart: _onStrokeStart,
+                  onStrokeUpdate: _onStrokeUpdate,
+                  onStrokeEnd: _onStrokeEnd,
+                  onStrokeErased: _onStrokeErased,
                   onLaserPointerMoved: _onLaserMoved,
                   onLaserPointerEnded: _onLaserEnded,
                 );
