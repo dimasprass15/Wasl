@@ -60,9 +60,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     super.dispose();
   }
 
+  DateTime? _lastLiveSignalTime;
+
   void _startSessionPolling() {
     _sessionPollTimer?.cancel();
-    _sessionPollTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+    _sessionPollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
       if (!mounted || _orgId.isEmpty) return;
       try {
         final active = await SupabaseService.fetchActiveSession(_orgId);
@@ -99,7 +101,17 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-    final isLive = data.containsKey('is_live') ? _isSessionPayloadFresh(data) : _isTeacherLive;
+    bool isLive = data.containsKey('is_live') ? _isSessionPayloadFresh(data) : _isTeacherLive;
+    final now = DateTime.now();
+
+    if (isLive) {
+      _lastLiveSignalTime = now;
+    } else if (_isTeacherLive && _lastLiveSignalTime != null) {
+      // Toleransi 6 detik debounce: cegah flickering saat HTTP query DB sesaat terlambat
+      if (now.difference(_lastLiveSignalTime!).inSeconds < 6) {
+        isLive = true;
+      }
+    }
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)

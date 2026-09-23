@@ -770,8 +770,8 @@ class SupabaseService {
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
 
-          // Periksa waktu updated_at: jika lebih dari 75 detik tidak ada heartbeat saat is_live true,
-          // anggap sesi telah selesai agar tidak nyangkut.
+          // Sesi hanya dianggap kedaluwarsa jika ditinggalkan sangat lama (misal > 12 jam)
+          // Jangan pernah mendrop sesi aktif hanya karena jeda detik, agar tidak memicu flicker!
           if (sessionMap['is_live'] == true && sessionMap['updated_at'] != null) {
             try {
               final rawStr = sessionMap['updated_at'].toString().trim();
@@ -796,7 +796,7 @@ class SupabaseService {
               if (lastUpdated != null) {
                 final nowUtc = DateTime.now().toUtc();
                 final diffSeconds = nowUtc.difference(lastUpdated).inSeconds;
-                if (diffSeconds > 75) {
+                if (diffSeconds > 43200) { // 12 jam
                   sessionMap['is_live'] = false;
                   sessionMap['active_student_count'] = 0;
                   sessionMap['active_student_name'] = '';
@@ -808,6 +808,11 @@ class SupabaseService {
           _inMemorySessionCache[orgId] = sessionMap;
           return sessionMap;
         } else {
+          // Jika query DB kosong tapi in-memory cache / realtime channel sedang live,
+          // pertahankan status live agar tombol tidak flicker offline.
+          if (_inMemorySessionCache.containsKey(orgId) && _inMemorySessionCache[orgId]?['is_live'] == true) {
+            return _inMemorySessionCache[orgId];
+          }
           final emptySession = <String, dynamic>{
             'is_live': false,
             'active_student_count': 0,
