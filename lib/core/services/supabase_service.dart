@@ -979,4 +979,33 @@ class SupabaseService {
       'is_active': true,
     };
   }
+
+  /// Request LiveKit Access Token dari backend / Supabase RPC secara aman
+  static Future<String?> fetchLivekitToken({
+    required String roomName,
+    required String participantIdentity,
+    required String participantName,
+    String? orgId,
+  }) async {
+    if (_isInitialized && _client != null) {
+      try {
+        final res = await _client!.rpc('get_livekit_token_rpc', params: {
+          'p_room_name': roomName,
+          'p_identity': participantIdentity,
+          'p_name': participantName,
+          if (orgId != null && orgId.isNotEmpty) 'p_org_id': orgId,
+        });
+
+        if (res != null) {
+          if (res is String && res.isNotEmpty) return res;
+          if (res is Map && res['token'] != null) {
+            return res['token'].toString();
+          }
+        }
+      } catch (e) {
+        debugPrint('[Wasl Supabase] get_livekit_token_rpc warning: $e');
+      }
+    }
+    return null;
+  }
 }

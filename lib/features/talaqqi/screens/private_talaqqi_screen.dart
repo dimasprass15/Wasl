@@ -159,30 +159,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   EventsListener<RoomEvent>? _livekitListener;
   VideoTrack? _localVideoTrack;
   VideoTrack? _remoteVideoTrack;
-  VideoTrack? _remoteTeacherVideoTrack;
-  VideoTrack? _remoteStudentVideoTrack;
   bool _isLivekitConnected = false;
   bool _isCameraLoading = false;
   ConnectionQuality _localConnectionQuality = ConnectionQuality.unknown;
   ConnectionQuality _remoteConnectionQuality = ConnectionQuality.unknown;
-
-  bool _isTeacherParticipant(Participant p) {
-    final ident = p.identity.toLowerCase();
-    final pName = _normalizeParticipantKey(p.name);
-    final gName = _normalizeParticipantKey(widget.guruName);
-    final rgName = _normalizeParticipantKey(_remoteGuruName);
-
-    if (ident.startsWith('guru') || ident.contains('guru')) return true;
-    if (gName.isNotEmpty && (pName == gName || pName.contains(gName))) return true;
-    if (rgName.isNotEmpty && (pName == rgName || pName.contains(rgName))) return true;
-    if (!ident.startsWith('santri') &&
-        _livekitRoom != null &&
-        _livekitRoom!.remoteParticipants.length == 1 &&
-        !widget.isGuru) {
-      return true;
-    }
-    return false;
-  }
 
   // Mushaf Talaqqi, Papan Tulis & Modul PDF Mode
   bool _isMushafOpen = false;
@@ -352,6 +332,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _livekitRoom?.disconnect();
     _livekitRoom?.dispose();
     _sessionSecondsNotifier.dispose();
+    _canvasUpdateNotifier.dispose();
 
     super.dispose();
   }
@@ -570,7 +551,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _applyMushafScrollSync(Map<String, dynamic> data) {
     if (!mounted || widget.isGuru) return;
-    if (!_mushafScrollController.hasClients) return;
+    if (!_mushafScrollController.hasClients || !_mushafScrollController.position.hasContentDimensions) return;
 
     final topIndex = (data['top_ayah_index'] as num?)?.toInt();
     final fractionInAyah = (data['fraction_in_ayah'] as num?)?.toDouble() ?? 0.0;
@@ -580,24 +561,31 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       return;
     }
 
-    if (topIndex != null && _cachedCumulativePhysicalHeights.isNotEmpty) {
+    if (topIndex != null &&
+        _cachedCumulativePhysicalHeights.isNotEmpty &&
+        _cachedVirtualAyahHeights.isNotEmpty &&
+        _cachedCumulativePhysicalHeights.length == _cachedVirtualAyahHeights.length) {
       final safeIndex = topIndex.clamp(0, _cachedCumulativePhysicalHeights.length - 1);
       final ayahTop = _cachedCumulativePhysicalHeights[safeIndex];
       final scale = _lastMeasuredCardWidth > 0 ? (_lastMeasuredCardWidth / kVirtualMushafWidth) : 1.0;
       final physicalHeight = (_cachedVirtualAyahHeights[safeIndex] * scale) + 12.0;
       final targetOffset = ayahTop + (fractionInAyah * physicalHeight);
 
-      _mushafScrollController.jumpTo(targetOffset);
+      final max = _mushafScrollController.position.maxScrollExtent;
+      final clampedOffset = max > 0 ? targetOffset.clamp(0.0, max) : targetOffset;
+      _mushafScrollController.jumpTo(clampedOffset);
     } else {
       final offset = (data['scroll_offset'] as num?)?.toDouble();
       final percent = (data['scroll_percent'] as num?)?.toDouble();
 
+      final max = _mushafScrollController.position.maxScrollExtent;
       if (offset != null) {
-        _mushafScrollController.jumpTo(offset);
+        final clampedOffset = max > 0 ? offset.clamp(0.0, max) : offset;
+        _mushafScrollController.jumpTo(clampedOffset);
       } else if (percent != null) {
-        final max = _mushafScrollController.position.maxScrollExtent;
         if (max > 0) {
-          _mushafScrollController.jumpTo(percent * max);
+          final clampedPercent = percent.clamp(0.0, 1.0);
+          _mushafScrollController.jumpTo(clampedPercent * max);
         }
       }
     }
@@ -1028,8 +1016,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             // yang memicu flicker kamera di sisi Santri saat heartbeat Guru
             String? newSpotId = _spotlightedStudentId;
             String? newSpotName = _spotlightedStudentName;
-
-            if (widget.classType == 'halaqoh') {
+            
+            // Fix Camera Flicker: Hanya Guru yang sinkronisasi spotlight dari Supabase.
+            // Santri murni mengandalkan LiveKit Data Channel (WebRTC) yang real-time
+            // untuk mencegah race-condition di mana Supabase mengirim state usang (null)
+            // beberapa milidetik setelah LiveKit menyalakan kamera.
+            if (widget.isGuru && widget.classType == 'halaqoh') {
               final spotIdRaw = data['spotlighted_student_id'];
               final spotNameRaw = data['spotlighted_student_name'];
               newSpotId = (spotIdRaw is String && spotIdRaw.trim().isNotEmpty) ? spotIdRaw.trim() : null;
@@ -1050,17 +1042,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 _isRemoteGuruCameraOn = newCamOn;
                 _spotlightedStudentId = newSpotId;
                 _spotlightedStudentName = newSpotName;
-
-                if (newSpotId == null && newSpotName == null) {
-                  _isSpotlightedByTeacher = false;
-                  _remoteStudentVideoTrack = null;
-                  _isRemoteSantriCameraOn = false;
-                } else {
-                  _isSpotlightedByTeacher = (_spotlightedStudentName != null &&
-                          _normalizeParticipantKey(_spotlightedStudentName!) == myKey) ||
-                      (_spotlightedStudentId != null &&
-                          _normalizeParticipantKey(_spotlightedStudentId!) == myKey);
-                }
+                _isSpotlightedByTeacher = (_spotlightedStudentName != null &&
+                        _normalizeParticipantKey(_spotlightedStudentName!) == myKey) ||
+                    (_spotlightedStudentId != null &&
+                        _normalizeParticipantKey(_spotlightedStudentId!) == myKey);
               });
             }
 
@@ -1552,8 +1537,22 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         activePdf: _activePdf,
         isTeacher: widget.isGuru,
         syncState: _pdfSyncState,
+        strokes: _drawingStrokes,
+        currentStroke: _currentDrawingStroke,
+        laserData: _activeLaserData,
+        currentTool: _activeAnnotationTool,
+        selectedColor: _activeAnnotationColor,
+        strokeWidth: 3.5,
+        isDrawingActive: _isDrawingActive,
+        canvasUpdateNotifier: _canvasUpdateNotifier,
         onPdfSwitched: _onPdfSwitched,
         onSyncStateChanged: _onPdfSyncStateChanged,
+        onStrokeStart: _onStrokeStart,
+        onStrokeUpdate: _onStrokeUpdate,
+        onStrokeEnd: _onStrokeEnd,
+        onStrokeErased: _onStrokeErased,
+        onLaserPointerMoved: _onLaserMoved,
+        onLaserPointerEnded: _onLaserEnded,
         onClosePdf: _closeMushafOrWhiteboard,
       ),
     );
@@ -1954,7 +1953,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             setState(() {
               _spotlightedStudentId = null;
               _spotlightedStudentName = null;
-              _remoteStudentVideoTrack = null;
               _isRemoteSantriCameraOn = false;
               _isRemoteSantriMicOn = false;
               if (widget.isGuru) {
@@ -2199,10 +2197,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         if (srv.status == 'offline') continue;
         try {
           debugPrint('[Wasl LiveKit] Mencoba koneksi ke server: ${srv.name} (${srv.livekitUrl})');
-          final token = LivekitService.generateAccessToken(
+          final token = await LivekitService.getAccessToken(
             roomName: roomName,
             participantIdentity: identity,
             participantName: widget.isGuru ? widget.guruName : widget.santriName,
+            orgId: effectiveOrgId,
+            directToken: srv.token,
             apiKey: srv.livekitApiKey,
             apiSecret: srv.livekitApiSecret,
           );
@@ -2220,10 +2220,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
       if (connectedRoom == null) {
         debugPrint('[Wasl LiveKit] Mencoba default fallback LiveKit Cloud Singapore...');
-        final token = LivekitService.generateAccessToken(
+        final token = await LivekitService.getAccessToken(
           roomName: roomName,
           participantIdentity: identity,
           participantName: widget.isGuru ? widget.guruName : widget.santriName,
+          orgId: effectiveOrgId,
         );
         connectedRoom = await LivekitService.connectToRoom(
           livekitUrl: LivekitService.defaultLivekitUrl,
@@ -2365,27 +2366,20 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         })
         ..on<TrackSubscribedEvent>((event) {
           if (mounted) {
-            final isTeacher = _isTeacherParticipant(event.participant);
-            final isSantri = !isTeacher;
+            final isSantri = event.participant.identity.startsWith('santri');
+            final isGuru = event.participant.identity.startsWith('guru') || (!isSantri);
             setState(() {
               if (event.track is VideoTrack) {
                 final vTrack = event.track as VideoTrack;
-                if (isTeacher) {
-                  _remoteTeacherVideoTrack = vTrack;
+                if (isGuru) {
                   _remoteVideoTrack = vTrack;
                   _isRemoteGuruLive = true;
                   _isRemoteGuruCameraOn = true;
                 } else if (isSantri) {
                   _isRemoteSantriOnline = true;
-                  final pKey = _normalizeParticipantKey(event.participant.identity);
-                  final pNameKey = _normalizeParticipantKey(event.participant.name);
-                  final spotKey = _normalizeParticipantKey(_spotlightedStudentId ?? _spotlightedStudentName ?? '');
-                  final spotNameKey = _normalizeParticipantKey(_spotlightedStudentName ?? '');
-                  final isSpotlighted = spotKey.isNotEmpty && (pKey == spotKey || pNameKey == spotNameKey || pKey == spotNameKey || pNameKey == spotKey);
-
-                  if (widget.classType == 'private' || isSpotlighted) {
-                    _remoteStudentVideoTrack = vTrack;
-                    _isRemoteSantriCameraOn = true;
+                  _isRemoteSantriCameraOn = true;
+                  if (widget.isGuru) {
+                    _remoteVideoTrack = vTrack;
                   }
                 }
                 // Update di halaqoh roster jika ada
@@ -2405,12 +2399,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         ..on<TrackUnsubscribedEvent>((event) {
           if (mounted) {
             setState(() {
-              if (event.track == _remoteTeacherVideoTrack) {
-                _remoteTeacherVideoTrack = null;
-              }
-              if (event.track == _remoteStudentVideoTrack) {
-                _remoteStudentVideoTrack = null;
-              }
               if (event.track == _remoteVideoTrack) {
                 _remoteVideoTrack = null;
               }
@@ -2429,6 +2417,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             }
             return;
           }
+
+          // Catatan penting untuk WebRTC LiveKit SFU:
+          // Pada remote participant di platform Web, TrackMutedEvent sering dipicu secara
+          // transient oleh fluktuasi bandwidth / jitter jaringan seluler.
+          // JANGAN men-null-kan _remoteVideoTrack atau mematikan _isRemoteSantriCameraOn di sini
+          // karena akan menghancurkan VideoTrackRenderer di DOM Web dan memicu siklus flicker
+          // serta mengubah status bolak-balik ke 'Santri Terhubung'.
+          // Penutupan kamera remote secara riil ditangani oleh TrackUnpublishedEvent dan pesan data 'camera_toggle'.
         })
         ..on<TrackUnmutedEvent>((event) {
           final isLocal = event.participant is LocalParticipant ||
@@ -2446,27 +2442,18 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           }
 
           if (event.publication.kind == TrackType.VIDEO && mounted) {
-            final isTeacher = _isTeacherParticipant(event.participant);
-            final isSantri = !isTeacher;
+            final isSantri = event.participant.identity.startsWith('santri');
+            final isGuru = event.participant.identity.startsWith('guru') || (!isSantri);
             setState(() {
-              if (isTeacher) {
+              if (isGuru) {
                 _isRemoteGuruCameraOn = true;
                 if (event.publication.track is VideoTrack) {
-                  _remoteTeacherVideoTrack = event.publication.track as VideoTrack;
                   _remoteVideoTrack = event.publication.track as VideoTrack;
                 }
               } else if (isSantri) {
-                final pKey = _normalizeParticipantKey(event.participant.identity);
-                final pNameKey = _normalizeParticipantKey(event.participant.name);
-                final spotKey = _normalizeParticipantKey(_spotlightedStudentId ?? _spotlightedStudentName ?? '');
-                final spotNameKey = _normalizeParticipantKey(_spotlightedStudentName ?? '');
-                final isSpotlighted = spotKey.isNotEmpty && (pKey == spotKey || pNameKey == spotNameKey || pKey == spotNameKey || pNameKey == spotKey);
-
-                if (widget.classType == 'private' || isSpotlighted) {
-                  _isRemoteSantriCameraOn = true;
-                  if (event.publication.track is VideoTrack) {
-                    _remoteStudentVideoTrack = event.publication.track as VideoTrack;
-                  }
+                _isRemoteSantriCameraOn = true;
+                if (widget.isGuru && event.publication.track is VideoTrack) {
+                  _remoteVideoTrack = event.publication.track as VideoTrack;
                 }
               }
               final pKey = _normalizeParticipantKey(event.participant.identity);
@@ -2506,16 +2493,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           }
 
           if (event.publication.kind == TrackType.VIDEO && mounted) {
-            final isTeacher = _isTeacherParticipant(event.participant);
-            final isSantri = !isTeacher;
             setState(() {
-              if (isTeacher) {
+              final isSantri = event.participant.identity.startsWith('santri');
+              final isGuru = event.participant.identity.startsWith('guru') || (!isSantri);
+              if (isGuru) {
                 _isRemoteGuruCameraOn = false;
-                _remoteTeacherVideoTrack = null;
                 _remoteVideoTrack = null;
               } else if (isSantri) {
                 _isRemoteSantriCameraOn = false;
-                _remoteStudentVideoTrack = null;
+                if (widget.isGuru) {
+                  _remoteVideoTrack = null;
+                }
               }
               final pKey = _normalizeParticipantKey(event.participant.identity);
               final pNameKey = _normalizeParticipantKey(event.participant.name);
@@ -2985,7 +2973,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         _spotlightedStudentName = null;
         _isRemoteSantriCameraOn = false;
         _isRemoteSantriMicOn = false;
-        _remoteStudentVideoTrack = null;
         _remoteVideoTrack = null;
         for (final p in _halaqohRoster.values) {
           p.isSpotlighted = false;
@@ -3000,16 +2987,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           orgId: _effectiveOrgId,
           spotlightedStudentId: null,
           spotlightedStudentName: null,
-        );
-        SupabaseService.setTalaqqiSessionState(
-          orgId: _effectiveOrgId,
-          teacherName: widget.guruName,
-          roomName: 'halaqoh_$_effectiveOrgId',
-          isLive: true,
-          classType: widget.classType,
-          spotlightedStudentId: '',
-          spotlightedStudentName: '',
-          activeStudentName: '',
         );
       } else {
         // Spotlight new student
@@ -4477,7 +4454,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         if (!_isRemoteGuruCameraOn) return null;
         if (_livekitRoom != null) {
           for (final p in _livekitRoom!.remoteParticipants.values) {
-            if (_isTeacherParticipant(p)) {
+            final isGuruParticipant = p.identity.startsWith('guru') ||
+                (!p.identity.startsWith('santri')) ||
+                (_livekitRoom!.remoteParticipants.length == 1 && !widget.isGuru);
+            if (isGuruParticipant) {
               for (final pub in p.videoTrackPublications) {
                 if (pub.track != null && pub.track is VideoTrack) {
                   return pub.track as VideoTrack;
@@ -4486,10 +4466,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             }
           }
         }
-        return _remoteTeacherVideoTrack ?? _remoteVideoTrack;
+        return _isRemoteGuruCameraOn ? _remoteVideoTrack : null;
       }
     } else {
-      // Role: Santri / Qari' yang sedang tilawah (Active Reciter)
+      // Santri / Qari' yang sedang tilawah (Active Reciter)
       if (widget.classType == 'private') {
         if (!widget.isGuru) {
           return getLocalVideoTrack();
@@ -4498,7 +4478,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           if (!_isRemoteSantriCameraOn) return null;
           if (_livekitRoom != null) {
             for (final p in _livekitRoom!.remoteParticipants.values) {
-              if (!_isTeacherParticipant(p)) {
+              if (p.identity.startsWith('santri')) {
                 for (final pub in p.videoTrackPublications) {
                   if (pub.track != null && pub.track is VideoTrack) {
                     return pub.track as VideoTrack;
@@ -4507,11 +4487,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               }
             }
           }
-          return _remoteStudentVideoTrack;
+          return _isRemoteSantriCameraOn ? _remoteVideoTrack : null;
         }
       } else {
-        // Mode Halaqoh Multi-Peserta:
-        // Jika tidak ada panggilan aktif (selesai), tidak ada video santri
+        // Mode Halaqoh Multi-Peserta
         if (_spotlightedStudentId == null && _spotlightedStudentName == null) {
           return null;
         }
@@ -4528,7 +4507,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         final isSpotlightedCamOn = spotlightedParticipant?.isCameraOn ?? _isRemoteSantriCameraOn;
         if (!isSpotlightedCamOn) return null;
 
+        // Jika user adalah Guru ATAU Santri lain yang sedang menyimak:
+        // Cari video track dari remote participant yang sedang dipanggil
         if (_livekitRoom != null) {
+          // 1. Cek kecocokan identitas / nama target
           for (final p in _livekitRoom!.remoteParticipants.values) {
             final pIdent = _normalizeParticipantKey(p.identity);
             final pName = _normalizeParticipantKey(p.name);
@@ -4544,8 +4526,19 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               }
             }
           }
+
+          // 2. Fallback: jika ada remote santri yang memiliki video track aktif
+          for (final p in _livekitRoom!.remoteParticipants.values) {
+            if (p.identity.startsWith('santri')) {
+              for (final pub in p.videoTrackPublications) {
+                if (pub.track != null && pub.track is VideoTrack) {
+                  return pub.track as VideoTrack;
+                }
+              }
+            }
+          }
         }
-        return _remoteStudentVideoTrack;
+        return _remoteVideoTrack;
       }
     }
   }
@@ -5063,8 +5056,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             else
               _buildPortraitSplitMushafStage(context, constraints),
 
-            // 2. Banner Indikator Mode Coret Aktif (Hanya saat guru mengaktifkan mode coret pada Mushaf/Papan Tulis)
-            if (widget.isGuru && _isDrawingActive && _canvasMode != TalaqqiCanvasMode.pdf)
+            // 2. Banner Indikator Mode Coret Aktif (Hanya saat guru mengaktifkan mode coret)
+            if (widget.isGuru && _isDrawingActive)
               Positioned(
                 top: 56,
                 left: 16,
@@ -5136,8 +5129,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ),
 
-            // 3. Floating Annotation Toolbar untuk Guru (Hanya pada Mushaf & Whiteboard, Tidak pada PDF)
-            if (widget.isGuru && _canvasMode != TalaqqiCanvasMode.pdf)
+            // 3. Floating Annotation Toolbar untuk Guru (Terletak Rapi di Pojok Kanan Bawah agar Tidak Menutupi Teks Quran)
+            if (widget.isGuru)
               Positioned(
                 bottom: (isLandscape && MediaQuery.of(context).size.height < 560)
                     ? 58
@@ -5166,10 +5159,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ),
 
-            // 4. Live Anotasi / Whiteboard Badge untuk Santri (Hanya pada Mushaf & Whiteboard)
+            // 4. Live Anotasi / Whiteboard Badge untuk Santri (Non-Intrusive Pojok Kanan Bawah)
             if (!widget.isGuru &&
                 _isMushafOpen &&
-                _canvasMode != TalaqqiCanvasMode.pdf &&
                 (_drawingStrokes.isNotEmpty ||
                     _canvasMode == TalaqqiCanvasMode.whiteboard))
               Positioned(

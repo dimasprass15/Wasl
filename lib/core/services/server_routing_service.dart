@@ -7,6 +7,7 @@ class ServerNode {
   final String livekitUrl;
   final String? livekitApiKey;
   final String? livekitApiSecret;
+  final String? token;
   final int priority;
   final String status;
 
@@ -16,6 +17,7 @@ class ServerNode {
     required this.livekitUrl,
     this.livekitApiKey,
     this.livekitApiSecret,
+    this.token,
     required this.priority,
     required this.status,
   });
@@ -27,6 +29,7 @@ class ServerNode {
       livekitUrl: json['livekit_url'] ?? '',
       livekitApiKey: json['livekit_api_key'],
       livekitApiSecret: json['livekit_api_secret'],
+      token: json['token'],
       priority: json['priority'] ?? 1,
       status: json['status'] ?? 'online',
     );
