@@ -393,6 +393,10 @@ class SupabaseService {
     };
 
     _inMemorySessionCache[orgId] = payload;
+    // Saat sesi diakhiri (is_live=false), bersihkan cache agar sesi baru terdeteksi segera
+    if (!isLive) {
+      _inMemorySessionCache.remove(orgId);
+    }
     _emitRealtimeEvent(orgId, 'session_update', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {

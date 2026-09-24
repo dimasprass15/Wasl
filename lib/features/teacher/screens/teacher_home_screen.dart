@@ -172,25 +172,25 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   Future<void> _checkActiveSession() async {
     if (_orgId.isEmpty) return;
     // Jika guru baru saja mengakhiri sesi dalam 10 detik terakhir,
-    // langsung pastikan status lokal non-aktif & cegah latensi database memicu banner kembali
-    if (_lastSessionEndedTime != null &&
-        DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
-      if (_isSessionLive) {
-        setState(() {
-          _isSessionLive = false;
-        });
-      }
-      return;
-    }
+    // tolak sinyal is_live=false dari DB (latency echo), tapi TETAP proses is_live=true (sesi baru).
     try {
       final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && mounted) {
-        final isLive = _isSessionPayloadFresh(active);
+        final isLiveFresh = _isSessionPayloadFresh(active);
         final classType = active['class_type'] ?? 'private';
 
-        // Jika di DB masih tercatat is_live: true tapi sudah mati/stale (> 45s),
-        // bersihkan status di DB agar tidak memicu flicker berulang
-        if (active['is_live'] == true && !isLive) {
+        // Jika dalam cool-down & sinyal adalah non-live → abaikan (mencegah flicker dari DB lag)
+        if (!isLiveFresh &&
+            _lastSessionEndedTime != null &&
+            DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
+          if (_isSessionLive) {
+            setState(() => _isSessionLive = false);
+          }
+          return;
+        }
+
+        // Jika di DB masih tercatat is_live: true tapi sudah stale, bersihkan di DB.
+        if (active['is_live'] == true && !isLiveFresh) {
           SupabaseService.setTalaqqiSessionState(
             orgId: _orgId,
             teacherName: _displayName,
@@ -200,11 +200,11 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           );
         }
 
-        if (_isSessionLive != isLive || _activeSessionClassType != classType) {
+        if (_isSessionLive != isLiveFresh || _activeSessionClassType != classType) {
           setState(() {
-            _isSessionLive = isLive;
+            _isSessionLive = isLiveFresh;
             _activeSessionClassType = classType;
-            if (isLive) {
+            if (isLiveFresh) {
               _selectedClassType = classType;
             }
           });
@@ -224,13 +224,22 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
-          if (_lastSessionEndedTime != null &&
-              DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10 &&
-              data['is_live'] == true) {
-            return;
-          }
           final isLive = _isSessionPayloadFresh(data);
           final classType = data['class_type'] ?? 'private';
+
+          // Selama cool-down (10 detik setelah akhiri sesi), hanya abaikan sinyal is_live=false.
+          // Sinyal is_live=true (sesi baru dari guru) HARUS tetap diproses!
+          if (!isLive &&
+              _lastSessionEndedTime != null &&
+              DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
+            return;
+          }
+
+          // Jika sesi baru dimulai, reset cool-down timer agar tidak lagi memblokir update
+          if (isLive && _lastSessionEndedTime != null) {
+            _lastSessionEndedTime = null;
+          }
+
           if (_isSessionLive != isLive || _activeSessionClassType != classType) {
             setState(() {
               _isSessionLive = isLive;

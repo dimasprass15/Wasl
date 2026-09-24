@@ -64,7 +64,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   void _startSessionPolling() {
     _sessionPollTimer?.cancel();
-    _sessionPollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+    _sessionPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       if (!mounted || _orgId.isEmpty) return;
       try {
         final active = await SupabaseService.fetchActiveSession(_orgId);
@@ -101,17 +101,22 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-    bool isLive = data.containsKey('is_live') ? _isSessionPayloadFresh(data) : _isTeacherLive;
+    final freshLive = data.containsKey('is_live') ? _isSessionPayloadFresh(data) : false;
+    bool isLive = freshLive;
     final now = DateTime.now();
 
-    if (isLive) {
+    if (freshLive) {
+      // Sinyal live baru masuk — langsung aktifkan & perbarui timestamp
       _lastLiveSignalTime = now;
-    } else if (_isTeacherLive && _lastLiveSignalTime != null) {
-      // Toleransi 6 detik debounce: cegah flickering saat HTTP query DB sesaat terlambat
+    } else if (!freshLive && _isTeacherLive && _lastLiveSignalTime != null) {
+      // Guru belum live (is_live=false atau stale), tapi sinyal terakhir live baru 6 detik lalu.
+      // Pertahankan status live sebentar untuk mencegah flickering sesaat.
+      // PENGECUALIAN: jika data berisi is_live=true yang eksplisit, jangan debounce.
       if (now.difference(_lastLiveSignalTime!).inSeconds < 6) {
         isLive = true;
       }
     }
+
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
