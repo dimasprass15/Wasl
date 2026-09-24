@@ -221,18 +221,20 @@ class SupabaseService {
   static final Map<String, RealtimeChannel> _activeChannels = {};
   static final Map<String, StreamController<Map<String, dynamic>>> _sessionStreamControllers = {};
   static final Map<String, Map<String, dynamic>> _inMemorySessionCache = {};
+  static final Map<String, DateTime> _lastSessionEndedAt = {};
+
+  static void clearSessionCache(String orgId) {
+    if (orgId.isNotEmpty) {
+      _inMemorySessionCache.remove(orgId);
+      _lastSessionEndedAt.remove(orgId);
+    }
+  }
 
   static StreamController<Map<String, dynamic>> _getEventController(String orgId) {
     if (!_sessionStreamControllers.containsKey(orgId) || _sessionStreamControllers[orgId]!.isClosed) {
       _sessionStreamControllers[orgId] = StreamController<Map<String, dynamic>>.broadcast();
     }
     return _sessionStreamControllers[orgId]!;
-  }
-
-  /// Hapus cache sesi in-memory untuk orgId tertentu agar tidak ada data stale
-  /// dari sesi sebelumnya yang mempengaruhi state sesi baru.
-  static void clearSessionCache(String orgId) {
-    _inMemorySessionCache.remove(orgId);
   }
 
   static void _emitRealtimeEvent(String orgId, String eventType, Map<String, dynamic> payload) {
@@ -269,15 +271,6 @@ class SupabaseService {
         .onBroadcast(event: 'session_update', callback: (payload) {
           final data = Map<String, dynamic>.from(payload);
           _emitRealtimeEvent(orgId, 'session_update', data);
-        })
-        .onBroadcast(event: 'session_ended', callback: (payload) {
-          final data = Map<String, dynamic>.from(payload);
-          _emitRealtimeEvent(orgId, 'session_update', {
-            'is_live': false,
-            'active_student_count': 0,
-            'active_student_name': '',
-            ...data,
-          });
         })
         .onBroadcast(event: 'mushaf_sync', callback: (payload) {
           final data = Map<String, dynamic>.from(payload);
@@ -317,12 +310,6 @@ class SupabaseService {
             if (newRecord.isNotEmpty) {
               final data = Map<String, dynamic>.from(newRecord);
               _emitRealtimeEvent(orgId, 'session_update', data);
-            } else if (payload.eventType == PostgresChangeEvent.delete) {
-              _emitRealtimeEvent(orgId, 'session_update', {
-                'is_live': false,
-                'active_student_count': 0,
-                'active_student_name': '',
-              });
             }
           },
         )
@@ -382,6 +369,9 @@ class SupabaseService {
     bool? teacherCameraOn,
     int? activeStudentCount,
     String? activeStudentName,
+    String? activePdfUrl,
+    String? activePdfName,
+    String? activePdfId,
     String? spotlightedStudentId,
     String? spotlightedStudentName,
   }) async {
@@ -397,6 +387,9 @@ class SupabaseService {
       'is_mushaf_open': isMushafOpen,
       'is_whiteboard': isWhiteboard,
       if (canvasMode != null) 'canvas_mode': canvasMode,
+      if (activePdfUrl != null) 'active_pdf_url': activePdfUrl,
+      if (activePdfName != null) 'active_pdf_name': activePdfName,
+      if (activePdfId != null) 'active_pdf_id': activePdfId,
       if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
       if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
       if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
@@ -407,36 +400,35 @@ class SupabaseService {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
 
+    if (!isLive) {
+      _lastSessionEndedAt[orgId] = DateTime.now();
+    } else {
+      _lastSessionEndedAt.remove(orgId);
+    }
+
+    _inMemorySessionCache[orgId] = payload;
     _emitRealtimeEvent(orgId, 'session_update', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
-      // 1. Zero-Latency Broadcast via Supabase Realtime WebSocket (Instant)
-      unawaited(() async {
-        try {
-          final channel = await _ensureChannel(orgId);
-          if (channel != null) {
-            try {
-              if (isLive) {
-                await channel.track(payload);
-              } else {
-                await channel.untrack();
-              }
-            } catch (_) {}
-            await channel.sendBroadcastMessage(
-              event: 'session_update',
-              payload: payload,
-            );
-            if (!isLive) {
-              await channel.sendBroadcastMessage(
-                event: 'session_ended',
-                payload: payload,
-              );
+      // 1. Broadcast via Supabase Realtime WebSocket SECARA INSTAN (<20ms)
+      try {
+        final channel = await _ensureChannel(orgId);
+        if (channel != null) {
+          try {
+            if (isLive) {
+              await channel.track(payload);
+            } else {
+              await channel.untrack();
             }
-          }
-        } catch (e) {
-          debugPrint('[Wasl] Supabase Broadcast Error: $e');
+          } catch (_) {}
+          await channel.sendBroadcastMessage(
+            event: 'session_update',
+            payload: payload,
+          );
         }
-      }());
+      } catch (e) {
+        debugPrint('[Wasl] Supabase Broadcast/Track Error: $e');
+      }
 
       // 2. Simpan secara persisten ke tabel database talaqqi_sessions di background (unawaited)
       unawaited(() async {
@@ -452,6 +444,11 @@ class SupabaseService {
             'current_surah_name': surahName,
             'is_mushaf_open': isMushafOpen,
             'is_whiteboard': isWhiteboard,
+            // Selalu tulis canvas_mode dan active_pdf_* ke DB
+            'canvas_mode': canvasMode ?? 'mushaf',
+            'active_pdf_url': canvasMode == 'pdf' ? activePdfUrl : null,
+            'active_pdf_name': canvasMode == 'pdf' ? activePdfName : null,
+            'active_pdf_id': canvasMode == 'pdf' ? activePdfId : null,
             if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
             if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
             if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
@@ -480,25 +477,28 @@ class SupabaseService {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
 
+    if (_inMemorySessionCache.containsKey(orgId)) {
+      _inMemorySessionCache[orgId]!['active_student_count'] = isOccupied ? 1 : 0;
+      _inMemorySessionCache[orgId]!['active_student_name'] = isOccupied ? studentName : '';
+    }
+
     _emitRealtimeEvent(orgId, 'session_occupied', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
-      // 1. Broadcast langsung via WebSocket
-      unawaited(() async {
-        try {
-          final channel = await _ensureChannel(orgId);
-          if (channel != null) {
-            await channel.sendBroadcastMessage(
-              event: 'session_update',
-              payload: payload,
-            );
-          }
-        } catch (e) {
-          debugPrint('[Wasl] updateSessionOccupied broadcast error: $e');
+      // 1. WebSocket Broadcast Instan
+      try {
+        final channel = await _ensureChannel(orgId);
+        if (channel != null) {
+          await channel.sendBroadcastMessage(
+            event: 'session_update',
+            payload: payload,
+          );
         }
-      }());
+      } catch (e) {
+        debugPrint('[Wasl] updateSessionOccupied broadcast error: $e');
+      }
 
-      // 2. Update DB di background
+      // 2. Update Database talaqqi_sessions
       unawaited(() async {
         try {
           await _client!.from('talaqqi_sessions').update({
@@ -528,33 +528,27 @@ class SupabaseService {
     _emitRealtimeEvent(orgId, 'session_spotlight', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
-      // 1. Broadcast langsung via WebSocket
-      unawaited(() async {
-        try {
-          final channel = await _ensureChannel(orgId);
-          if (channel != null) {
-            await channel.sendBroadcastMessage(
-              event: 'session_update',
-              payload: payload,
-            );
-          }
-        } catch (e) {
-          debugPrint('[Wasl] updateSessionSpotlight broadcast error: $e');
-        }
-      }());
+      try {
+        await _client!.from('talaqqi_sessions').update({
+          'spotlighted_student_id': spotlightedStudentId,
+          'spotlighted_student_name': spotlightedStudentName,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }).eq('org_id', orgId);
+      } catch (e) {
+        debugPrint('[Wasl] updateSessionSpotlight DB error: $e');
+      }
 
-      // 2. Update DB di background
-      unawaited(() async {
-        try {
-          await _client!.from('talaqqi_sessions').update({
-            'spotlighted_student_id': spotlightedStudentId,
-            'spotlighted_student_name': spotlightedStudentName,
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          }).eq('org_id', orgId);
-        } catch (e) {
-          debugPrint('[Wasl] updateSessionSpotlight DB error: $e');
+      try {
+        final channel = await _ensureChannel(orgId);
+        if (channel != null) {
+          await channel.sendBroadcastMessage(
+            event: 'session_update',
+            payload: payload,
+          );
         }
-      }());
+      } catch (e) {
+        debugPrint('[Wasl] updateSessionSpotlight broadcast error: $e');
+      }
     }
   }
 
@@ -688,6 +682,35 @@ class SupabaseService {
     }
   }
 
+  /// Sinkronisasi Dokumen / Kitab PDF Interaktif Real-time
+  static Future<void> syncPdfState({
+    required String orgId,
+    required Map<String, dynamic> pdfState,
+  }) async {
+    final payload = {
+      '_event': 'pdf_sync',
+      ...pdfState,
+      'canvas_mode': 'pdf',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+
+    _emitRealtimeEvent(orgId, 'pdf_sync', payload);
+
+    if (_isInitialized && _client != null && orgId.isNotEmpty) {
+      try {
+        final channel = await _ensureChannel(orgId);
+        if (channel != null) {
+          await channel.sendBroadcastMessage(
+            event: 'pdf_sync',
+            payload: payload,
+          );
+        }
+      } catch (e) {
+        debugPrint('[Wasl] Supabase PDF Sync Error: $e');
+      }
+    }
+  }
+
   /// Santri mengirim interaksi ke Ustadz (Angkat Tangan / Info Santri)
   static Future<void> sendStudentInteraction({
     required String orgId,
@@ -738,9 +761,18 @@ class SupabaseService {
 
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
+          
+          // Hanya tangkal jika sesi baru saja diakhiri secara manual oleh pengguna lokal dalam 5 detik terakhir
+          final endedAt = _lastSessionEndedAt[orgId];
+          final justEnded = endedAt != null && DateTime.now().difference(endedAt).inSeconds < 5;
+          if (justEnded && sessionMap['is_live'] == true) {
+            sessionMap['is_live'] = false;
+            sessionMap['active_student_count'] = 0;
+            sessionMap['active_student_name'] = '';
+          }
 
-          // Periksa waktu updated_at: jika lebih dari 75 detik tidak ada heartbeat saat is_live true,
-          // anggap sesi telah selesai agar tidak nyangkut.
+          // Periksa waktu updated_at: jika lebih dari 120 detik tidak ada heartbeat saat is_live true,
+          // anggap sesi telah selesai agar tidak nyangkut (toleransi koneksi & clock skew)
           if (sessionMap['is_live'] == true && sessionMap['updated_at'] != null) {
             try {
               final rawStr = sessionMap['updated_at'].toString().trim();
@@ -765,7 +797,8 @@ class SupabaseService {
               if (lastUpdated != null) {
                 final nowUtc = DateTime.now().toUtc();
                 final diffSeconds = nowUtc.difference(lastUpdated).inSeconds;
-                if (diffSeconds > 75) {
+                // Hanya matikan jika benar-benar mati lebih dari 120 detik
+                if (diffSeconds > 120) {
                   sessionMap['is_live'] = false;
                   sessionMap['active_student_count'] = 0;
                   sessionMap['active_student_name'] = '';
@@ -826,6 +859,7 @@ class SupabaseService {
     void Function(Map<String, dynamic> data)? onAnnotationSync,
     void Function(Map<String, dynamic> data)? onWhiteboardSync,
     void Function(Map<String, dynamic> data)? onMushafScrollSync,
+    void Function(Map<String, dynamic> data)? onPdfSync,
   }) {
     if (orgId.isEmpty) return null;
 
@@ -852,6 +886,9 @@ class SupabaseService {
           case 'whiteboard_sync':
             onWhiteboardSync?.call(data);
             break;
+          case 'pdf_sync':
+            onPdfSync?.call(data);
+            break;
           case 'mushaf_scroll':
             onMushafScrollSync?.call(data);
             break;
@@ -863,7 +900,9 @@ class SupabaseService {
       }
 
       // Fallback for events without explicit _event tag
-      if (data.containsKey('is_live')) {
+      if (data.containsKey('canvas_mode') && data['canvas_mode'] == 'pdf') {
+        onPdfSync?.call(data);
+      } else if (data.containsKey('is_live')) {
         onSessionUpdate(data);
       } else if (data.containsKey('is_whiteboard')) {
         onWhiteboardSync?.call(data);

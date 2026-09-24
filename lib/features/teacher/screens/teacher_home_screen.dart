@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/supabase_service.dart';
 import '../../../core/services/app_update_service.dart';
+import '../../../core/services/pdf_storage_service.dart';
+import '../../../core/utils/pdf_picker/pdf_picker.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
+import '../../talaqqi/models/pdf_session_model.dart';
 import '../../talaqqi/screens/private_talaqqi_screen.dart';
 import '../widgets/share_class_modal.dart';
 
@@ -35,13 +38,82 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   String _selectedClassType = 'private'; // Default privat (1-on-1)
   bool _isSessionLive = false;
   String _activeSessionClassType = 'private';
-  bool _isSessionManuallyEnded = false; // Guard: cegah event stale menimpa state setelah sesi diakhiri
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
+  Timer? _pollTimer;
+  DateTime? _lastSessionEndedTime;
+
+  // Persiapan Dokumen PDF Sesi (Maksimal 2 File)
+  final List<SessionPdfItem> _uploadedPdfs = [];
+  bool _isUploadingPdf = false;
+
+  Future<void> _pickAndUploadPdf() async {
+    if (_uploadedPdfs.length >= 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Batas maksimum adalah 2 file PDF per sesi kelas.')),
+      );
+      return;
+    }
+
+    try {
+      final picked = await pickPdfFile();
+      if (picked == null) return;
+
+      // Cek batas ukuran maksimal 25 MB
+      if (picked.size > 25 * 1024 * 1024) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Ukuran file melebihi batas 25 MB.')),
+          );
+        }
+        return;
+      }
+
+      setState(() => _isUploadingPdf = true);
+
+      final effectiveRoomId = _orgId.isNotEmpty ? _orgId : 'temp_${DateTime.now().millisecondsSinceEpoch}';
+      final uploaded = await PdfStorageService.uploadSessionPdf(
+        roomId: effectiveRoomId,
+        fileName: picked.name,
+        fileBytes: picked.bytes,
+      );
+
+      if (mounted) {
+        setState(() {
+          _isUploadingPdf = false;
+          if (uploaded != null) {
+            _uploadedPdfs.add(uploaded);
+          }
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isUploadingPdf = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memilih file: $e')),
+        );
+      }
+    }
+  }
+
+  void _removePdf(int index) {
+    if (index >= 0 && index < _uploadedPdfs.length) {
+      final item = _uploadedPdfs[index];
+      PdfStorageService.deletePdfByPath(item.storagePath);
+      setState(() {
+        _uploadedPdfs.removeAt(index);
+      });
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _loadSessionAndOrgData();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted && _orgId.isNotEmpty) {
+        _checkActiveSession();
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         AppUpdateService.showUpdateDialogIfNeeded(context);
@@ -51,6 +123,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _sessionSub?.cancel();
     super.dispose();
   }
@@ -72,21 +145,59 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     }
   }
 
+  bool _isSessionPayloadFresh(Map<String, dynamic> data) {
+    if (data['is_live'] != true) return false;
+    final rawUpdatedAt = data['updated_at'];
+    if (rawUpdatedAt == null) return true;
+    try {
+      final rawStr = rawUpdatedAt.toString().trim();
+      DateTime? dt;
+      if (rawStr.endsWith('Z') || rawStr.contains('+') || RegExp(r'-\d\d:\d\d').hasMatch(rawStr)) {
+        dt = DateTime.tryParse(rawStr)?.toUtc();
+      } else {
+        final p = DateTime.tryParse(rawStr);
+        if (p != null) {
+          dt = DateTime.utc(p.year, p.month, p.day, p.hour, p.minute, p.second);
+        }
+      }
+      if (dt != null) {
+        final diff = DateTime.now().toUtc().difference(dt).inSeconds;
+        // Toleransi clock skew dan koneksi hingga 120 detik
+        return diff <= 120;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   Future<void> _checkActiveSession() async {
     if (_orgId.isEmpty) return;
+    // Jika guru baru saja mengakhiri sesi dalam 10 detik terakhir,
+    // langsung pastikan status lokal non-aktif & cegah latensi database memicu banner kembali
+    if (_lastSessionEndedTime != null &&
+        DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
+      if (_isSessionLive) {
+        setState(() {
+          _isSessionLive = false;
+        });
+      }
+      return;
+    }
     try {
       final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && mounted) {
-        final isLive = active['is_live'] == true;
+        final isLive = _isSessionPayloadFresh(active);
         final classType = active['class_type'] ?? 'private';
-        setState(() {
-          _isSessionLive = isLive;
-          _activeSessionClassType = classType;
-          if (isLive) {
-            _selectedClassType = classType;
-          }
-        });
-      } else if (mounted) {
+
+        if (_isSessionLive != isLive || _activeSessionClassType != classType) {
+          setState(() {
+            _isSessionLive = isLive;
+            _activeSessionClassType = classType;
+            if (isLive) {
+              _selectedClassType = classType;
+            }
+          });
+        }
+      } else if (mounted && _isSessionLive) {
         setState(() {
           _isSessionLive = false;
         });
@@ -101,18 +212,22 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
-          // Abaikan update jika guru baru saja mengakhiri sesi secara manual
-          // untuk mencegah event lama/tertunda menampilkan banner sesi aktif kembali
-          if (_isSessionManuallyEnded && data['is_live'] == true) return;
-          final isLive = data['is_live'] == true;
+          if (_lastSessionEndedTime != null &&
+              DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10 &&
+              data['is_live'] == true) {
+            return;
+          }
+          final isLive = _isSessionPayloadFresh(data);
           final classType = data['class_type'] ?? 'private';
-          setState(() {
-            _isSessionLive = isLive;
-            _activeSessionClassType = classType;
-            if (isLive) {
-              _selectedClassType = classType;
-            }
-          });
+          if (_isSessionLive != isLive || _activeSessionClassType != classType) {
+            setState(() {
+              _isSessionLive = isLive;
+              _activeSessionClassType = classType;
+              if (isLive) {
+                _selectedClassType = classType;
+              }
+            });
+          }
         }
       },
     );
@@ -471,6 +586,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   }
 
   void _toggleLiveSession() {
+    _lastSessionEndedTime = null; // Reset saat Guru membuka sesi baru
     final targetClassType = _isSessionLive ? _activeSessionClassType : _selectedClassType;
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -480,30 +596,19 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           orgId: _orgId,
           isGuru: true,
           classType: targetClassType,
+          initialPdfs: List.from(_uploadedPdfs),
         ),
       ),
     ).then((endedSession) {
       if (mounted) {
         if (endedSession == true) {
-          // Guru mengakhiri sesi: langsung reset state lokal tanpa menunggu DB sync
-          // agar banner "sesi sedang berlangsung" tidak muncul setelah kembali.
-          _isSessionManuallyEnded = true;
-          SupabaseService.clearSessionCache(_orgId);
+          _lastSessionEndedTime = DateTime.now();
           setState(() {
             _isSessionLive = false;
-            _activeSessionClassType = _selectedClassType;
+            _uploadedPdfs.clear(); // Bersihkan list lokal ustadz setelah sesi berakhir
           });
-          // Refresh dari DB setelah sedikit delay agar DB commit selesai lebih dulu
-          Future.delayed(const Duration(milliseconds: 1500), () {
-            if (mounted) {
-              _isSessionManuallyEnded = false;
-              _checkActiveSession();
-            }
-          });
-        } else {
-          // Keluar sementara: cek DB untuk mendapatkan state terkini
-          _checkActiveSession();
         }
+        _checkActiveSession();
       }
     });
   }
@@ -984,6 +1089,12 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 16),
+
+                    // ================================================================
+                    // PERSIAPAN MATERI / KITAB PDF (MAKSIMAL 2 PDF)
+                    // ================================================================
+                    _buildPdfPreparationSection(isDark),
                     const SizedBox(height: 18),
 
                     // Main Action Buttons Row: Mulai/Masuk Sesi + Bagikan Link
@@ -1074,5 +1185,169 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       ),
     ),
   );
+  }
+
+  Widget _buildPdfPreparationSection(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.menu_book_rounded, color: Color(0xFF38BDF8), size: 18),
+              const SizedBox(width: 8),
+              Text(
+                'Materi Kitab / PDF (Maks 2)',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: _uploadedPdfs.length == 2
+                      ? const Color(0xFF0F766E).withValues(alpha: 0.6)
+                      : Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${_uploadedPdfs.length}/2 File',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _uploadedPdfs.length == 2 ? const Color(0xFF2DD4BF) : Colors.white70,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Unggah kitab atau modul tajwid. PDF otomatis dihapus dari server saat kelas ditutup.',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 10.5,
+              color: Colors.white60,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 10),
+
+          // Daftar PDF yang sudah diunggah
+          if (_uploadedPdfs.isNotEmpty) ...[
+            ..._uploadedPdfs.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final pdf = entry.value;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E293B).withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.35)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.picture_as_pdf_rounded, color: Colors.redAccent, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pdf.fileName,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            pdf.formattedSize,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 10,
+                              color: Colors.white60,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 18),
+                      tooltip: 'Hapus PDF',
+                      onPressed: () => _removePdf(idx),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+
+          // Tombol Upload Jika Kurang dari 2 File
+          if (_uploadedPdfs.length < 2) ...[
+            InkWell(
+              onTap: _isUploadingPdf ? null : _pickAndUploadPdf,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.05),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    style: BorderStyle.solid,
+                  ),
+                ),
+                child: Center(
+                  child: _isUploadingPdf
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF38BDF8)),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF38BDF8).withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFF38BDF8), size: 16),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _uploadedPdfs.isEmpty ? 'Pilih & Unggah PDF Kitab' : 'Tambah PDF Ke-2',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF38BDF8),
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }

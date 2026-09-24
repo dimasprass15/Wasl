@@ -62,14 +62,14 @@ class LivekitService {
     required String token,
   }) async {
     final room = Room(
-      roomOptions: RoomOptions(
+      roomOptions: const RoomOptions(
         adaptiveStream: !kIsWeb, // Nonaktifkan di Web untuk mencegah LiveKit SFU mem-pause track saat fluktuasi bandwidth
         dynacast: !kIsWeb,       // Nonaktifkan di Web agar bitrate video stabil lintas jaringan
-        defaultCameraCaptureOptions: const CameraCaptureOptions(
+        defaultCameraCaptureOptions: CameraCaptureOptions(
           maxFrameRate: 30,
           cameraPosition: CameraPosition.front,
         ),
-        defaultAudioCaptureOptions: const AudioCaptureOptions(
+        defaultAudioCaptureOptions: AudioCaptureOptions(
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
@@ -83,17 +83,6 @@ class LivekitService {
         token,
         connectOptions: const ConnectOptions(
           autoSubscribe: true,
-          rtcConfiguration: RTCConfiguration(
-            iceServers: [
-              RTCIceServer(
-                urls: [
-                  'stun:stun.l.google.com:19302',
-                  'stun:stun1.l.google.com:19302',
-                  'stun:stun2.l.google.com:19302',
-                ],
-              ),
-            ],
-          ),
         ),
       );
       debugPrint('[LiveKit SFU] Berhasil terkoneksi ke room: ${room.name}');

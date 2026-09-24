@@ -10,6 +10,7 @@ enum AnnotationToolType {
 enum TalaqqiCanvasMode {
   mushaf,
   whiteboard,
+  pdf,
 }
 
 /// Titik koordinat ter-normalisasi (0.0 <= nx <= 1.0, 0.0 <= ny <= 1.0)

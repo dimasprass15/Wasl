@@ -58,9 +58,33 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     super.dispose();
   }
 
+  bool _isSessionPayloadFresh(Map<String, dynamic> data) {
+    if (data['is_live'] != true) return false;
+    final rawUpdatedAt = data['updated_at'];
+    if (rawUpdatedAt == null) return true;
+    try {
+      final rawStr = rawUpdatedAt.toString().trim();
+      DateTime? dt;
+      if (rawStr.endsWith('Z') || rawStr.contains('+') || RegExp(r'-\d\d:\d\d').hasMatch(rawStr)) {
+        dt = DateTime.tryParse(rawStr)?.toUtc();
+      } else {
+        final p = DateTime.tryParse(rawStr);
+        if (p != null) {
+          dt = DateTime.utc(p.year, p.month, p.day, p.hour, p.minute, p.second);
+        }
+      }
+      if (dt != null) {
+        final diff = DateTime.now().toUtc().difference(dt).inSeconds;
+        // Toleransi clock skew dan koneksi hingga 120 detik
+        return diff <= 120;
+      }
+    } catch (_) {}
+    return true;
+  }
+
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-    final isLive = data['is_live'] == true;
+    final isLive = _isSessionPayloadFresh(data);
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
@@ -71,19 +95,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         ? rawTitle
         : (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private');
 
-    // Jaga persistensi activeStudentCount & activeStudentName agar tidak berkedip saat heartbeat ustadz
     int studentCount = _activeStudentCount;
-    if (!isLive) {
-      studentCount = 0;
-    } else if (data.containsKey('active_student_count') && data['active_student_count'] != null) {
-      studentCount = (data['active_student_count'] as num).toInt();
-    }
-
     String studentName = _activeStudentName;
     if (!isLive) {
+      studentCount = 0;
       studentName = '';
-    } else if (data.containsKey('active_student_name') && data['active_student_name'] != null) {
-      studentName = data['active_student_name'].toString().trim();
+    } else {
+      if (data.containsKey('active_student_count') && data['active_student_count'] != null) {
+        studentCount = (data['active_student_count'] as num).toInt();
+      }
+      if (data.containsKey('active_student_name')) {
+        studentName = (data['active_student_name'] ?? '').toString().trim();
+      }
     }
 
     if (_isTeacherLive != isLive ||
@@ -141,9 +164,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         onMushafSync: (_) {},
       );
 
-      // Fast-sync periodic polling (safety net jika WebSocket sempat delay / reconnecting)
+      // Fast-sync periodic polling (jaring pengaman jika WebSocket sempat delay / reconnecting di latar belakang)
       _fallbackPollTimer?.cancel();
-      _fallbackPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      _fallbackPollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
         if (!mounted || effectiveOrgId.isEmpty) return;
         final latest = await SupabaseService.fetchActiveSession(effectiveOrgId);
         if (latest != null && mounted) {
@@ -504,7 +527,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _activeHalaqohName.toLowerCase().contains('halaqoh');
     final isPrivateOccupied = !isHalaqoh &&
         _activeStudentCount > 0 &&
-        (_activeStudentName.isEmpty || _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase());
+        _activeStudentName.trim().isNotEmpty &&
+        _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
 
     if (isPrivateOccupied) {
       _showRoomOccupiedInfo();
@@ -524,6 +548,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       ),
     );
     if (mounted) {
+      setState(() {
+        _activeStudentCount = 0;
+        _activeStudentName = '';
+      });
       _loadSessionAndOrgData();
     }
   }
@@ -835,7 +863,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                           final currentClassName = isHalaqoh ? 'Kelas Halaqoh' : 'Kelas Private';
                           final isPrivateOccupied = !isHalaqoh &&
                               _activeStudentCount > 0 &&
-                              (_activeStudentName.isEmpty || _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase());
+                              _activeStudentName.trim().isNotEmpty &&
+                              _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
 
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -892,7 +921,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                                       : Colors.white60,
                                                 ),
                                               ),
-                                              const SizedBox(height: 2),
                                               Text(
                                                 _isTeacherLive
                                                     ? (isPrivateOccupied
@@ -900,7 +928,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                                         : (_activeTeacherName.isNotEmpty
                                                             ? '$_activeTeacherName ($currentClassName)'
                                                             : currentClassName))
-                                                    : 'Menunggu Ustadz/ah...',
+                                                    : 'Menunggu Ustadz...',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: GoogleFonts.plusJakartaSans(
@@ -1008,7 +1036,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                               ? (isPrivateOccupied
                                                   ? 'Sesi Privat Sedang Berlangsung'
                                                   : 'Masuk $currentClassName')
-                                              : 'Menunggu Ustadz/ah...',
+                                              : 'Menunggu Ustadz...',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.plusJakartaSans(

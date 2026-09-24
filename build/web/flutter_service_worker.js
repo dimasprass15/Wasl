@@ -3,9 +3,9 @@ const MANIFEST = 'flutter-app-manifest';
 const TEMP = 'flutter-temp-cache';
 const CACHE_NAME = 'flutter-app-cache';
 
-const RESOURCES = {"assets/AssetManifest.bin": "f49c5385f50405bd1e713e03ef1c3192",
-"assets/AssetManifest.bin.json": "e3ce94a9077d653fd5c057433bead26e",
-"assets/AssetManifest.json": "d67bb80831ce08372594d5de549e37b8",
+const RESOURCES = {"assets/AssetManifest.bin": "c55feb45ca16985444919f0fe7a7d183",
+"assets/AssetManifest.bin.json": "9c8df04df7b1ac224365bb7154d7f1c8",
+"assets/AssetManifest.json": "c955aec41915894b7066e9f679dcc5a7",
 "assets/assets/android-icon-background.png": "2d65569cc0e2afdcea0af9f9902d4173",
 "assets/assets/android-icon-foreground.png": "42d2268437b09eba49ad85ca2523c92a",
 "assets/assets/android-icon-monochrome.png": "1e097dab989759fc0b69440092ca22cd",
@@ -17,11 +17,14 @@ const RESOURCES = {"assets/AssetManifest.bin": "f49c5385f50405bd1e713e03ef1c3192
 "assets/assets/icon.png": "322377b20cc53798ec0b9e6a5527ee36",
 "assets/assets/logo.png": "4e0cb17115b256da2aa7f98dfa2aec25",
 "assets/assets/splash-icon.png": "97dae5a0e62ad8551d8a31897b425e63",
-"assets/assets/version.json": "483960c46ca3a73fbbab069796bc8006",
+"assets/assets/version.json": "2f5e719def50d4081d60b29a409127c3",
 "assets/FontManifest.json": "53f7ee2232faed8207e5154d0ea5f3ff",
-"assets/fonts/MaterialIcons-Regular.otf": "78434d0d0a3773335adbbdc2f07f6c9a",
-"assets/NOTICES": "361b78637dcd7c9213e8c5d7dd2d2c8d",
-"assets/packages/cupertino_icons/assets/CupertinoIcons.ttf": "59e981522b9e5a098e37c01f31a0163d",
+"assets/fonts/MaterialIcons-Regular.otf": "deb64de07de0e105b8ae5bb5329350d3",
+"assets/NOTICES": "ba5078d51abbcbac93ae742e290c3f06",
+"assets/packages/cupertino_icons/assets/CupertinoIcons.ttf": "825e75415ebd366b740bb49659d7a5c6",
+"assets/packages/pdfrx/assets/pdfium.wasm": "e45b1bd7c49fb3c1b265367302856ed6",
+"assets/packages/pdfrx/assets/pdfium_client.js": "9ef7c314155dc36c966ef89df070dfd2",
+"assets/packages/pdfrx/assets/pdfium_worker.js": "adcae9fa02fc61df6c478f3a81275436",
 "assets/shaders/ink_sparkle.frag": "ecc85a2e95f5e9f53123dcaf8cb9b6ce",
 "canvaskit/canvaskit.js": "728b2d477d9b8c14593d4f9b82b484f3",
 "canvaskit/canvaskit.js.symbols": "27361387bc24144b46a745f1afe92b50",
@@ -34,17 +37,17 @@ const RESOURCES = {"assets/AssetManifest.bin": "f49c5385f50405bd1e713e03ef1c3192
 "canvaskit/skwasm.wasm": "1c93738510f202d9ff44d36a4760126b",
 "favicon.png": "8c68f6f9b61e747f4f408855bc408670",
 "flutter.js": "83d881c1dbb6d6bcd6b42e274605b69c",
-"flutter_bootstrap.js": "ef2cc91e20cae9a913fab27e958f62b6",
+"flutter_bootstrap.js": "24e15a6ad03fc1fd0e7503b50f34fbdf",
 "icons/Icon-192.png": "d216dd295d89ab5c346a84f2451d2124",
 "icons/Icon-512.png": "8796a13c5b1d30f3b856d1a087e05300",
 "icons/Icon-maskable-192.png": "68d6445a3aa01c579a17e935fb224a1e",
 "icons/Icon-maskable-512.png": "48826fbe7bd3f0ded4f2d92bab1a3200",
 "index.html": "0e815979d777cdb5b9aaa1c34e86ebca",
 "/": "0e815979d777cdb5b9aaa1c34e86ebca",
-"main.dart.js": "73c3cb713feae3c24359bdd6962cc840",
+"main.dart.js": "0fa02b4a39850dec86ef623a188d36be",
 "manifest.json": "ef90b7514c0c83192f8b8f261e3f1dea",
 "robots.txt": "01db4f4d643553ccda232eac1c55b0b1",
-"version.json": "483960c46ca3a73fbbab069796bc8006"};
+"version.json": "2f5e719def50d4081d60b29a409127c3"};
 // The application shell files that are downloaded before a service worker can
 // start.
 const CORE = ["main.dart.js",

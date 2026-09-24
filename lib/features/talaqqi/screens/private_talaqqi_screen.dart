@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../../../core/services/livekit_service.dart';
+import '../../../core/services/pdf_storage_service.dart';
 import '../../../core/services/quran_data_service.dart';
 import '../../../core/services/server_routing_service.dart';
 import '../../../core/services/supabase_service.dart';
@@ -14,8 +15,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../models/annotation_model.dart';
 import '../models/halaqoh_model.dart';
+import '../models/pdf_session_model.dart';
 import '../widgets/annotation_toolbar.dart';
 import '../widgets/interactive_drawing_canvas.dart';
+import '../widgets/interactive_pdf_viewer.dart';
 import '../widgets/mushaf_bottom_sheet.dart';
 import '../../teacher/widgets/share_class_modal.dart';
 
@@ -27,6 +30,7 @@ class PrivateTalaqqiScreen extends StatefulWidget {
   final bool isGuru;
   final String classType;
   final String? halaqohTitle;
+  final List<SessionPdfItem>? initialPdfs;
 
   const PrivateTalaqqiScreen({
     super.key,
@@ -37,6 +41,7 @@ class PrivateTalaqqiScreen extends StatefulWidget {
     this.isGuru = true,
     this.classType = 'private',
     this.halaqohTitle,
+    this.initialPdfs,
   });
 
   @override
@@ -59,11 +64,20 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   bool _isRemoteSantriCameraOn = false;
   bool _isRemoteGuruCameraOn = false;
 
+  // Immersive Mode: Tap to Toggle Controls Visibility (Ala Zoom & Google Meet)
+  bool _areControlsVisible = true;
+
+  void _toggleControlsVisibility() {
+    _onUserInteracted();
+    setState(() {
+      _areControlsVisible = !_areControlsVisible;
+    });
+  }
+
   // Multi-Participant Halaqoh Mode State
   final Map<String, HalaqohParticipant> _halaqohRoster = {};
   String? _spotlightedStudentId;
   String? _spotlightedStudentName;
-  String? _lockedPrivateStudentKey; // Mengunci santri aktif di kelas private 1-on-1 agar tidak tertimpa santri lain
   bool _isSpotlightedByTeacher = false;
   final DateTime _myJoinTime = DateTime.now();
 
@@ -89,6 +103,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     bool? isCameraOn,
     bool? isSpotlighted,
     bool isOnline = true,
+    ConnectionQuality? connectionQuality,
   }) {
     final key = _normalizeParticipantKey(rawId.isNotEmpty ? rawId : name);
     if (key.isEmpty) return;
@@ -107,6 +122,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       if (isMicOn != null) p.isMicOn = isMicOn;
       if (isCameraOn != null) p.isCameraOn = isCameraOn;
       if (isSpotlighted != null) p.isSpotlighted = isSpotlighted;
+      if (connectionQuality != null) p.connectionQuality = connectionQuality;
     } else {
       _halaqohRoster[key] = HalaqohParticipant(
         id: key,
@@ -117,6 +133,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         isCameraOn: isCameraOn ?? false,
         isSpotlighted: isSpotlighted ?? (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == key),
         isOnline: isOnline,
+        connectionQuality: connectionQuality ?? ConnectionQuality.unknown,
       );
     }
   }
@@ -137,21 +154,28 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   Timer? _reconnectTimer;
   bool _isSessionEndedDialogShown = false;
 
-  // LiveKit SFU Video Call Room & Tracks
+  // LiveKit SFU Video Call Room, Tracks & Network Quality
   Room? _livekitRoom;
   EventsListener<RoomEvent>? _livekitListener;
   VideoTrack? _localVideoTrack;
   VideoTrack? _remoteVideoTrack;
   bool _isLivekitConnected = false;
   bool _isCameraLoading = false;
+  ConnectionQuality _localConnectionQuality = ConnectionQuality.unknown;
+  ConnectionQuality _remoteConnectionQuality = ConnectionQuality.unknown;
 
-  // Mushaf Talaqqi & Papan Tulis Mode
+  // Mushaf Talaqqi, Papan Tulis & Modul PDF Mode
   bool _isMushafOpen = false;
   TalaqqiCanvasMode _canvasMode = TalaqqiCanvasMode.mushaf;
   int _currentSurahNumber = 1;
   String _currentSurahName = 'Al-Fatihah';
   List<QuranAyatItem> _currentVerses = [];
   bool _isLoadingVerses = false;
+
+  // Dokumen Kitab / Modul PDF Interaktif
+  List<SessionPdfItem> _sessionPdfs = [];
+  SessionPdfItem? _activePdf;
+  PdfSyncState _pdfSyncState = const PdfSyncState();
 
   // Alat Anotasi Interaktif Ter-normalisasi (Pena, Stabilo, Laser Pointer, Penghapus)
   List<DrawingStroke> _drawingStrokes = [];
@@ -200,9 +224,20 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _mushafScrollController.addListener(_onMushafScroll);
     _remoteGuruName = widget.guruName;
     _remoteSantriName = widget.santriName;
+
+    if (widget.initialPdfs != null && widget.initialPdfs!.isNotEmpty) {
+      // Simpan daftar PDF ke session — tapi JANGAN auto-buka dan JANGAN set _activePdf.
+      // _activePdf yang non-null akan ikut terkirim di teacher init ke Supabase DB
+      // sebagai activePdfUrl, yang kemudian memicu murid auto-open PDF saat join.
+      // PDF menjadi aktif hanya ketika Guru eksplisit pilih dari Alat Ajar.
+      _sessionPdfs = List.from(widget.initialPdfs!);
+      // _activePdf tetap null
+      // _isMushafOpen dan _canvasMode tetap default (false / mushaf)
+    }
+
     _startTimer();
-    if (widget.isGuru) {
-      _loadSurahVerses(1);
+    if (widget.isGuru || widget.initialPdfs == null || widget.initialPdfs!.isEmpty) {
+      _loadSurahVerses(1, broadcast: false);
     }
     _initTalaqqiSessionBinding();
     _initLiveKitSFU();
@@ -290,6 +325,23 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         'action': 'leave',
         'santri_name': widget.santriName,
       });
+      if (widget.classType == 'private') {
+        unawaited(
+          SupabaseService.updateSessionOccupied(
+            orgId: _effectiveOrgId,
+            isOccupied: false,
+            studentName: '',
+          ).timeout(const Duration(seconds: 4), onTimeout: () {}),
+        );
+      }
+      unawaited(
+        SupabaseService.sendStudentInteraction(
+          orgId: _effectiveOrgId,
+          santriName: widget.santriName,
+          handRaised: false,
+          isJoin: false,
+        ).timeout(const Duration(seconds: 4), onTimeout: () {}),
+      );
     }
 
     _realtimeSubscription?.cancel();
@@ -472,6 +524,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         shouldSetState = true;
       }
     } else if (isMushaf == false) {
+      // HANYA tutup mode mushaf. PDF dan Whiteboard dikendalikan event mereka sendiri.
+      // Jika kita tutup semua di sini, FLICKER terjadi:
+      // Guru mode PDF kirim mushaf_sync(is_mushaf_open:false) → close PDF
+      // → lalu pdf_sync tiba → open PDF = bolak-balik!
       if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf) {
         _isMushafOpen = false;
         shouldSetState = true;
@@ -593,6 +649,33 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   _remoteVideoTrack = null;
                 }
               });
+              if (!_isEndingSessionForAll) {
+                SupabaseService.setTalaqqiSessionState(
+                  orgId: _effectiveOrgId,
+                  teacherName: widget.guruName,
+                  roomName: 'halaqoh_$_effectiveOrgId',
+                  isLive: true,
+                  classType: widget.classType,
+                  halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+                  surahNumber: _currentSurahNumber,
+                  surahName: _currentSurahName,
+                  isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+                  isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+                  canvasMode: _canvasMode.name,
+                  activePdfUrl: _activePdf?.publicUrl,
+                  activePdfName: _activePdf?.fileName,
+                  activePdfId: _activePdf?.id,
+                  fontMultiplier: _mushafFontSizeMultiplier,
+                  activeStudentCount: _effectiveClassType == 'halaqoh'
+                      ? _halaqohRoster.length
+                      : (_isRemoteSantriOnline ? 1 : 0),
+                  activeStudentName: _effectiveClassType == 'halaqoh'
+                      ? (_spotlightedStudentName ?? '')
+                      : (_isRemoteSantriOnline ? _remoteSantriName : ''),
+                  spotlightedStudentId: _spotlightedStudentId,
+                  spotlightedStudentName: _spotlightedStudentName,
+                );
+              }
               return;
             }
 
@@ -612,25 +695,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 );
 
                 _isRemoteSantriOnline = true;
-                if (widget.classType == 'private') {
-                  // Jika mode private, hanya izinkan santri yang sedang aktif (atau santri pertama yang connect)
-                  if (_lockedPrivateStudentKey == null || _lockedPrivateStudentKey == participantKey || !_isRemoteSantriOnline) {
-                    _lockedPrivateStudentKey = participantKey;
-                    _remoteSantriName = sName;
-                    if (data.containsKey('hand_raised')) {
-                      _isRemoteSantriHandRaised = data['hand_raised'] == true;
-                    }
-                    if (data.containsKey('student_mic_on')) {
-                      _isRemoteSantriMicOn = data['student_mic_on'] == true;
-                    }
-                    if (data.containsKey('student_camera_on')) {
-                      _isRemoteSantriCameraOn = data['student_camera_on'] == true;
-                    }
-                  } else {
-                    // Santri kedua mencoba join saat sesi privat sedang berlangsung: abaikan agar tidak menimpa santri aktif
-                    return;
-                  }
-                } else if ((_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == participantKey) || _spotlightedStudentId == null) {
+                if (widget.classType == 'private' || (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == participantKey) || _spotlightedStudentId == null) {
                   _remoteSantriName = _spotlightedStudentName ?? sName;
                   if (data.containsKey('hand_raised')) {
                     _isRemoteSantriHandRaised = data['hand_raised'] == true;
@@ -644,8 +709,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 }
               });
 
-              // Respon balik ke Santri agar Santri juga langsung mendeteksi Ustadz Live!
-              if (!_isEndingSessionForAll) {
+              // Respon balik ke Santri HANYA jika aksi adalah 'join' atau santri baru terhubung
+              // (Mencegah Realtime Storm / Rate-limit Supabase pada detikan heartbeat rutin)
+              final isJoinAction = action == 'join' || !wasOnline;
+              if (!_isEndingSessionForAll && isJoinAction) {
                 SupabaseService.setTalaqqiSessionState(
                   orgId: _effectiveOrgId,
                   teacherName: widget.guruName,
@@ -657,6 +724,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   surahName: _currentSurahName,
                   isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
                   isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+                  canvasMode: _canvasMode.name,
+                  activePdfUrl: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.publicUrl : null,
+                  activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
+                  activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
                   fontMultiplier: _mushafFontSizeMultiplier,
                   activeStudentCount: _effectiveClassType == 'halaqoh'
                       ? _halaqohRoster.length
@@ -667,20 +738,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   spotlightedStudentId: _spotlightedStudentId,
                   spotlightedStudentName: _spotlightedStudentName,
                 );
-              }
 
-              // Selalu kirimkan seluruh state mushaf & goresan papan tulis agar tersinkronisasi instan
-              SupabaseService.syncMushafState(
-                orgId: _effectiveOrgId,
-                surahNumber: _currentSurahNumber,
-                surahName: _currentSurahName,
-                isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
-                fontMultiplier: _mushafFontSizeMultiplier,
-              );
-              if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard) {
-                SupabaseService.syncWhiteboardState(
+                // Kirimkan state mushaf & whiteboard hanya saat murid baru bergabung
+                SupabaseService.syncMushafState(
                   orgId: _effectiveOrgId,
-                  isWhiteboard: true,
+                  surahNumber: _currentSurahNumber,
+                  surahName: _currentSurahName,
+                  isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+                  fontMultiplier: _mushafFontSizeMultiplier,
+                );
+                if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard) {
+                  SupabaseService.syncWhiteboardState(
+                    orgId: _effectiveOrgId,
+                    isWhiteboard: true,
+                  );
+                }
+              }
+              if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf && _activePdf != null) {
+                SupabaseService.syncPdfState(
+                  orgId: _effectiveOrgId,
+                  pdfState: _pdfSyncState.toJson(),
                 );
               }
               if (_drawingStrokes.isNotEmpty) {
@@ -702,6 +779,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 _broadcastLivekitData({
                   '_event': 'whiteboard_sync',
                   'is_whiteboard': true,
+                });
+              }
+              if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf && _activePdf != null) {
+                _broadcastLivekitData({
+                  '_event': 'pdf_sync',
+                  ..._pdfSyncState.toJson(),
                 });
               }
               if (_drawingStrokes.isNotEmpty) {
@@ -772,8 +855,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         },
       );
 
-      // 2. Mode kelas selalu mengikuti apa yang dipilih Ustadz saat membuka room
-      _effectiveClassType = widget.classType;
+      // 2. Cek apakah ada sesi aktif di database agar tidak salah menimpa mode halaqoh
+      final existingSession = await SupabaseService.fetchActiveSession(_effectiveOrgId);
+      if (existingSession != null && existingSession['is_live'] == true) {
+        final existingType = existingSession['class_type'] as String?;
+        if (existingType != null && existingType.isNotEmpty) {
+          _effectiveClassType = existingType;
+        }
+      }
 
       // Publikasikan status Live Guru
       await SupabaseService.setTalaqqiSessionState(
@@ -790,8 +879,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
         isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
         canvasMode: _canvasMode.name,
+        // KRITIS: Hanya kirim activePdfUrl jika benar-benar mode PDF aktif.
+        // Jika null dikirim, DB akan clear field ini (cegah stale data lintas sesi).
+        activePdfUrl: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.publicUrl : null,
+        activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
+        activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
       );
+
+      if (_canvasMode == TalaqqiCanvasMode.pdf && _activePdf != null) {
+        _broadcastPdfSync();
+      }
 
       // 3. Heartbeat berkala Guru agar Santri yang baru masuk langsung tahu Guru Live
       _heartbeatTimer?.cancel();
@@ -814,6 +912,10 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
           isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
           canvasMode: _canvasMode.name,
+          // KRITIS: Hanya kirim activePdfUrl saat mode PDF benar-benar aktif.
+          activePdfUrl: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.publicUrl : null,
+          activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
+          activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
           fontMultiplier: _mushafFontSizeMultiplier,
           activeStudentCount: _effectiveClassType == 'halaqoh'
               ? _halaqohRoster.length
@@ -828,19 +930,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     } else {
       // 1. Ambil status sesi aktif jika Guru sudah ada di kelas
       final active = await SupabaseService.fetchActiveSession(_effectiveOrgId);
-      if (!mounted) return;
-
-      // Early Private Room Gating Check (sebelum kirim join / interaksi apa pun ke Ustadz)
-      if (widget.classType == 'private' && !widget.isGuru && active != null) {
-        final activeCount = (active['active_student_count'] as num?)?.toInt() ?? 0;
-        final activeName = (active['active_student_name'] as String?)?.trim() ?? '';
-        final myName = widget.santriName.trim();
-        if (activeCount > 0 && activeName.isNotEmpty && activeName.toLowerCase() != myName.toLowerCase()) {
-          _showPrivateRoomOccupiedDialog(activeName);
-          return;
-        }
-      }
-
       if (active != null && mounted) {
         if (active['is_live'] == true) {
           setState(() {
@@ -868,8 +957,6 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         final surahNum = (active['current_surah_number'] != null
             ? int.tryParse(active['current_surah_number'].toString())
             : null);
-        final isMushaf = active['is_mushaf_open'] == true || active['canvas_mode'] == 'mushaf';
-        final isWhiteboard = active['is_whiteboard'] == true || active['canvas_mode'] == 'whiteboard';
         final fontMult = (active['font_multiplier'] as num?)?.toDouble();
 
         if (fontMult != null && fontMult >= 0.8 && fontMult <= 1.8) {
@@ -879,27 +966,30 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           });
         }
 
-        if (isWhiteboard) {
+        // KRITIS: Hanya picu PDF sync jika canvas_mode eksplisit 'pdf'.
+        // Jangan pernah picu dari active_pdf_url saja — bisa jadi data stale
+        // dari sesi sebelumnya yang tersimpan di DB dan belum di-clear.
+        if (active['canvas_mode'] == 'pdf') {
+          _applyPdfSync(active);
+        } else if (active['is_whiteboard'] == true || active['canvas_mode'] == 'whiteboard') {
           setState(() {
             _isMushafOpen = true;
             _canvasMode = TalaqqiCanvasMode.whiteboard;
           });
-        } else if (isMushaf) {
-          if (surahNum != null) {
-            await _loadSurahVerses(surahNum, broadcast: false);
-          }
-          if (mounted) {
-            setState(() {
-              _isMushafOpen = true;
-              _canvasMode = TalaqqiCanvasMode.mushaf;
-            });
-          }
         } else {
-          // Ustadz belum membuka mushaf, jangan render mushaf sama sekali
+          // PENTING: Untuk Santri, JANGAN pernah buka Mushaf dari fetchActiveSession!
+          // Data DB bisa STALE dari sesi sebelumnya di mana is_mushaf_open masih true.
+          // Ini menyebabkan flicker "sekelabat" Mushaf muncul sebelum heartbeat Guru 
+          // mengoreksinya. Santri hanya boleh membuka Mushaf dari event REALTIME 
+          // (heartbeat session_update / mushaf_sync / LiveKit data channel).
           setState(() {
             _isMushafOpen = false;
             _canvasMode = TalaqqiCanvasMode.mushaf;
           });
+        }
+
+        if (surahNum != null && surahNum != _currentSurahNumber) {
+          await _loadSurahVerses(surahNum, broadcast: false);
         }
 
         if (active.containsKey('spotlighted_student_id') && widget.classType == 'halaqoh') {
@@ -974,17 +1064,24 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               });
             }
 
-            if (data['is_whiteboard'] == true || data['canvas_mode'] == 'whiteboard') {
+            // KRITIS: Hanya picu PDF sync jika canvas_mode eksplisit 'pdf'.
+            // Jangan pernah picu dari active_pdf_url saja — bisa jadi data stale
+            // dari heartbeat sebelumnya yang menyebabkan PDF re-open setelah ditutup.
+            if (data['canvas_mode'] == 'pdf') {
+              _applyPdfSync(data);
+            } else if (data['is_whiteboard'] == true || data['canvas_mode'] == 'whiteboard') {
               if (!_isMushafOpen || _canvasMode != TalaqqiCanvasMode.whiteboard) {
                 setState(() {
                   _isMushafOpen = true;
                   _canvasMode = TalaqqiCanvasMode.whiteboard;
                 });
               }
-            } else if (data['is_mushaf_open'] == true || data['canvas_mode'] == 'mushaf') {
+            } else if (data['is_mushaf_open'] == true && data['canvas_mode'] != 'pdf') {
               _applyMushafSync(data);
-            } else if (data['is_mushaf_open'] == false &&
-                       data['is_whiteboard'] == false) {
+            } else if (data['canvas_mode'] == 'mushaf') {
+              // Guru kembali ke mode normal (tidak ada media terbuka).
+              // canvas_mode 'mushaf' eksplisit dari Guru adalah sinyal pasti bahwa
+              // tidak ada PDF / Whiteboard yang aktif. Tutup semua mode di sisi Murid.
               if (_isMushafOpen) {
                 setState(() {
                   _isMushafOpen = false;
@@ -1028,6 +1125,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           }
         },
         onMushafScrollSync: _applyMushafScrollSync,
+        onPdfSync: _applyPdfSync,
       );
 
       // 3. Santri mengirim sinyal kehadiran awal & broadcast join ke Ustadz
@@ -1188,9 +1286,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
   void _closeMushafOrWhiteboard() {
     _onUserInteracted();
+    final wasPdfMode = _canvasMode == TalaqqiCanvasMode.pdf;
     setState(() {
       _isMushafOpen = false;
       _canvasMode = TalaqqiCanvasMode.mushaf;
+      // KRITIS: Null-kan _activePdf agar heartbeat Guru tidak terus mengirim
+      // activePdfUrl yang akan memicu _applyPdfSync di sisi Murid dan membuka
+      // kembali PDF yang sudah ditutup.
+      if (wasPdfMode) {
+        _activePdf = null;
+        _pdfSyncState = const PdfSyncState();
+      }
     });
     if (widget.isGuru) {
       SupabaseService.setTalaqqiSessionState(
@@ -1202,6 +1308,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         isMushafOpen: false,
         isWhiteboard: false,
         canvasMode: 'mushaf',
+        // Tidak kirim activePdfUrl agar tidak memicu re-open di Murid
         activeStudentCount: _effectiveClassType == 'halaqoh'
             ? _halaqohRoster.length
             : (_isRemoteSantriOnline ? 1 : 0),
@@ -1222,6 +1329,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         orgId: _effectiveOrgId,
         isWhiteboard: false,
       );
+      // Broadcast event pdf_close eksplisit agar Murid langsung menutup PDF
+      // melalui LiveKit data channel tanpa harus menunggu heartbeat Supabase.
+      if (wasPdfMode) {
+        _broadcastLivekitData({'_event': 'pdf_close'});
+      }
       _broadcastLivekitData({
         '_event': 'mushaf_sync',
         'current_surah_number': _currentSurahNumber,
@@ -1245,6 +1357,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     if (widget.isGuru) {
       final isMushaf = mode == TalaqqiCanvasMode.mushaf;
       final isWb = mode == TalaqqiCanvasMode.whiteboard;
+      final isPdf = mode == TalaqqiCanvasMode.pdf;
+
       SupabaseService.setTalaqqiSessionState(
         orgId: _effectiveOrgId,
         teacherName: widget.guruName,
@@ -1267,29 +1381,196 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         spotlightedStudentId: _spotlightedStudentId,
         spotlightedStudentName: _spotlightedStudentName,
       );
-      SupabaseService.syncMushafState(
-        orgId: _effectiveOrgId,
-        surahNumber: _currentSurahNumber,
-        surahName: _currentSurahName,
-        isMushafOpen: isMushaf,
-        fontMultiplier: _mushafFontSizeMultiplier,
-      );
-      SupabaseService.syncWhiteboardState(
-        orgId: _effectiveOrgId,
-        isWhiteboard: isWb,
-      );
-      _broadcastLivekitData({
-        '_event': 'mushaf_sync',
-        'current_surah_number': _currentSurahNumber,
-        'current_surah_name': _currentSurahName,
-        'is_mushaf_open': isMushaf,
-        'font_multiplier': _mushafFontSizeMultiplier,
-      });
-      _broadcastLivekitData({
-        '_event': 'whiteboard_sync',
-        'is_whiteboard': isWb,
+
+      if (isMushaf) {
+        SupabaseService.syncMushafState(
+          orgId: _effectiveOrgId,
+          surahNumber: _currentSurahNumber,
+          surahName: _currentSurahName,
+          isMushafOpen: true,
+          fontMultiplier: _mushafFontSizeMultiplier,
+        );
+        _broadcastLivekitData({
+          '_event': 'mushaf_sync',
+          'current_surah_number': _currentSurahNumber,
+          'current_surah_name': _currentSurahName,
+          'is_mushaf_open': true,
+          'font_multiplier': _mushafFontSizeMultiplier,
+        });
+      } else if (isWb) {
+        SupabaseService.syncWhiteboardState(
+          orgId: _effectiveOrgId,
+          isWhiteboard: true,
+        );
+        _broadcastLivekitData({
+          '_event': 'whiteboard_sync',
+          'is_whiteboard': true,
+        });
+      } else if (isPdf && _activePdf != null) {
+        _broadcastPdfSync();
+      }
+    }
+  }
+
+  // --- Handlers Sinkronisasi Kitab / Dokumen PDF Interaktif ---
+  void _applyPdfSync(Map<String, dynamic> data) {
+    if (!mounted || widget.isGuru) return;
+    final url = (data['url'] ?? data['active_pdf_url'] ?? '').toString().trim();
+    final name = (data['name'] ?? data['active_pdf_name'] ?? '').toString().trim();
+    final id = (data['id'] ?? data['active_pdf_id'] ?? '').toString().trim();
+    final page = (data['page'] as num?)?.toInt() ?? (data['current_page'] as num?)?.toInt() ?? 1;
+    final total = (data['total'] as num?)?.toInt() ?? (data['total_pages'] as num?)?.toInt() ?? 1;
+    final zoom = (data['zoom'] as num?)?.toDouble() ?? (data['zoom_scale'] as num?)?.toDouble() ?? 1.0;
+    final sx = (data['sx'] as num?)?.toDouble() ?? (data['scroll_ratio_x'] as num?)?.toDouble() ?? 0.0;
+    final sy = (data['sy'] as num?)?.toDouble() ?? (data['scroll_ratio_y'] as num?)?.toDouble() ?? 0.0;
+
+    final effectiveUrl = url.isNotEmpty ? url : (_activePdf?.publicUrl ?? '');
+    final effectiveName = name.isNotEmpty ? name : (_activePdf?.fileName ?? 'Dokumen.pdf');
+    final effectiveId = id.isNotEmpty ? id : (_activePdf?.id ?? 'pdf_active');
+
+    final isDifferentPdf = _activePdf == null || _activePdf!.publicUrl != effectiveUrl || _activePdf!.id != effectiveId;
+    final isDifferentSync = _pdfSyncState.currentPage != page ||
+        _pdfSyncState.totalPages != total ||
+        _pdfSyncState.zoomScale != zoom ||
+        _canvasMode != TalaqqiCanvasMode.pdf ||
+        !_isMushafOpen;
+
+    if (isDifferentPdf || isDifferentSync) {
+      setState(() {
+        _isMushafOpen = true;
+        _canvasMode = TalaqqiCanvasMode.pdf;
+        if (isDifferentPdf && effectiveUrl.isNotEmpty) {
+          _activePdf = SessionPdfItem(
+            id: effectiveId,
+            fileName: effectiveName,
+            storagePath: '',
+            publicUrl: effectiveUrl,
+            fileSizeBytes: 0,
+          );
+        }
+        _pdfSyncState = _pdfSyncState.copyWith(
+          activePdfId: effectiveId,
+          activePdfUrl: effectiveUrl,
+          activePdfName: effectiveName,
+          currentPage: page,
+          totalPages: total,
+          zoomScale: zoom,
+          scrollRatioX: sx,
+          scrollRatioY: sy,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+        );
       });
     }
+  }
+
+  void _onPdfSwitched(SessionPdfItem pdf) {
+    _onUserInteracted();
+    setState(() {
+      _activePdf = pdf;
+      _canvasMode = TalaqqiCanvasMode.pdf;
+      _isMushafOpen = true;
+      _pdfSyncState = PdfSyncState(
+        activePdfId: pdf.id,
+        activePdfUrl: pdf.publicUrl,
+        activePdfName: pdf.fileName,
+        currentPage: 1,
+        totalPages: 1,
+      );
+      _drawingStrokes.clear();
+      _currentDrawingStroke = null;
+    });
+
+    if (widget.isGuru) {
+      _broadcastPdfSync();
+    }
+  }
+
+  void _onPdfSyncStateChanged(PdfSyncState state) {
+    setState(() => _pdfSyncState = state);
+    if (widget.isGuru) {
+      _broadcastPdfSync();
+    }
+  }
+
+  void _broadcastPdfSync() {
+    final payload = {
+      '_event': 'pdf_sync',
+      ..._pdfSyncState.toJson(),
+    };
+    _broadcastLivekitData(payload);
+    SupabaseService.syncPdfState(
+      orgId: _effectiveOrgId,
+      pdfState: _pdfSyncState.toJson(),
+    );
+    SupabaseService.setTalaqqiSessionState(
+      orgId: _effectiveOrgId,
+      teacherName: widget.guruName,
+      roomName: 'halaqoh_$_effectiveOrgId',
+      isLive: true,
+      classType: widget.classType,
+      halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+      isMushafOpen: false,
+      isWhiteboard: false,
+      canvasMode: 'pdf',
+      activePdfUrl: _pdfSyncState.activePdfUrl,
+      activePdfName: _pdfSyncState.activePdfName,
+      activePdfId: _pdfSyncState.activePdfId,
+    );
+  }
+
+  void _togglePdfMode() {
+    _onUserInteracted();
+    if (_sessionPdfs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tidak ada file PDF yang diunggah untuk sesi kelas ini.')),
+      );
+      return;
+    }
+
+    if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf) {
+      _closeMushafOrWhiteboard();
+    } else {
+      if (_activePdf == null && _sessionPdfs.isNotEmpty) {
+        _activePdf = _sessionPdfs.first;
+      }
+      setState(() {
+        _isDrawingActive = false;
+      });
+      _setCanvasMode(TalaqqiCanvasMode.pdf);
+    }
+  }
+
+  Widget _buildPdfViewerStage(BuildContext context) {
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final bottomOffset = isLandscape ? 68.0 : (widget.isGuru ? 80.0 : 72.0);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: InteractivePdfViewer(
+        bottomOffset: bottomOffset,
+        pdfList: _sessionPdfs,
+        activePdf: _activePdf,
+        isTeacher: widget.isGuru,
+        syncState: _pdfSyncState,
+        strokes: _drawingStrokes,
+        currentStroke: _currentDrawingStroke,
+        laserData: _activeLaserData,
+        currentTool: _activeAnnotationTool,
+        selectedColor: _activeAnnotationColor,
+        strokeWidth: 3.5,
+        isDrawingActive: _isDrawingActive,
+        canvasUpdateNotifier: _canvasUpdateNotifier,
+        onPdfSwitched: _onPdfSwitched,
+        onSyncStateChanged: _onPdfSyncStateChanged,
+        onStrokeStart: _onStrokeStart,
+        onStrokeUpdate: _onStrokeUpdate,
+        onStrokeEnd: _onStrokeEnd,
+        onStrokeErased: _onStrokeErased,
+        onLaserPointerMoved: _onLaserMoved,
+        onLaserPointerEnded: _onLaserEnded,
+        onClosePdf: _closeMushafOrWhiteboard,
+      ),
+    );
   }
 
   // --- Handlers Laser Pointer Real-Time (Presisi Tinggi & Auto-Fadeout) ---
@@ -1528,12 +1809,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
         case 'session_ended':
           if (!widget.isGuru) {
-            _handleSessionEndedByTeacher();
+            _handleSessionEndedByTeacher(force: true);
           }
           break;
 
         case 'mushaf_sync':
           _applyMushafSync(data);
+          break;
+
+        case 'pdf_sync':
+          _applyPdfSync(data);
+          break;
+
+        case 'pdf_close':
+          // Guru menutup PDF — langsung tutup di sisi Murid via LiveKit real-time
+          if (!widget.isGuru && _isMushafOpen) {
+            setState(() {
+              _isMushafOpen = false;
+              _canvasMode = TalaqqiCanvasMode.mushaf;
+            });
+          }
           break;
 
         case 'student_interaction':
@@ -1559,22 +1854,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               );
 
               // Update primary remote santri name & flags if in private mode or if spotlighted
-              if (widget.classType == 'private') {
-                if (_lockedPrivateStudentKey == null || _lockedPrivateStudentKey == participantKey || !_isRemoteSantriOnline) {
-                  _lockedPrivateStudentKey = participantKey;
-                  _remoteSantriName = sName;
-                  _isRemoteSantriOnline = true;
-                  if (data.containsKey('hand_raised')) {
-                    _isRemoteSantriHandRaised = data['hand_raised'] == true;
-                  }
-                  if (data.containsKey('student_mic_on')) {
-                    _isRemoteSantriMicOn = data['student_mic_on'] == true;
-                  }
-                  if (data.containsKey('student_camera_on')) {
-                    _isRemoteSantriCameraOn = data['student_camera_on'] == true;
-                  }
-                }
-              } else if ((_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == participantKey) || _spotlightedStudentId == null) {
+              if (widget.classType == 'private' || (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == participantKey) || _spotlightedStudentId == null) {
                 _remoteSantriName = _spotlightedStudentName ?? sName;
                 _isRemoteSantriOnline = true;
                 if (data.containsKey('hand_raised')) {
@@ -1921,24 +2201,50 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         return;
       }
 
-      final serverNode = await ServerRoutingService.resolveActiveServer(effectiveOrgId);
+      final servers = await ServerRoutingService.getAvailableServers(effectiveOrgId);
       final roomName = 'halaqoh_$effectiveOrgId';
       final identity = widget.isGuru
           ? 'guru_${widget.guruName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}'
           : 'santri_${widget.santriName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
 
-      final token = LivekitService.generateAccessToken(
-        roomName: roomName,
-        participantIdentity: identity,
-        participantName: widget.isGuru ? widget.guruName : widget.santriName,
-        apiKey: serverNode.livekitApiKey,
-        apiSecret: serverNode.livekitApiSecret,
-      );
+      Room? connectedRoom;
+      for (final srv in servers) {
+        if (srv.status == 'offline') continue;
+        try {
+          debugPrint('[Wasl LiveKit] Mencoba koneksi ke server: ${srv.name} (${srv.livekitUrl})');
+          final token = LivekitService.generateAccessToken(
+            roomName: roomName,
+            participantIdentity: identity,
+            participantName: widget.isGuru ? widget.guruName : widget.santriName,
+            apiKey: srv.livekitApiKey,
+            apiSecret: srv.livekitApiSecret,
+          );
+          final room = await LivekitService.connectToRoom(
+            livekitUrl: srv.livekitUrl,
+            token: token,
+          ).timeout(const Duration(seconds: 8));
+          connectedRoom = room;
+          debugPrint('[Wasl LiveKit] Sukses terkoneksi ke: ${srv.name}');
+          break;
+        } catch (e) {
+          debugPrint('[Wasl LiveKit] Gagal konek ke ${srv.name}: $e. Mencoba server berikutnya...');
+        }
+      }
 
-      final room = await LivekitService.connectToRoom(
-        livekitUrl: serverNode.livekitUrl,
-        token: token,
-      );
+      if (connectedRoom == null) {
+        debugPrint('[Wasl LiveKit] Mencoba default fallback LiveKit Cloud Singapore...');
+        final token = LivekitService.generateAccessToken(
+          roomName: roomName,
+          participantIdentity: identity,
+          participantName: widget.isGuru ? widget.guruName : widget.santriName,
+        );
+        connectedRoom = await LivekitService.connectToRoom(
+          livekitUrl: LivekitService.defaultLivekitUrl,
+          token: token,
+        );
+      }
+
+      final room = connectedRoom;
 
       if (!mounted) {
         await room.disconnect();
@@ -1974,6 +2280,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       }
 
       _livekitRoom = room;
+      if (mounted) {
+        setState(() {
+          _isLivekitConnected = true;
+        });
+      }
       _livekitListener = room.createListener();
 
       _livekitListener!
@@ -1997,6 +2308,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   'is_whiteboard': true,
                 });
               }
+              if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf && _activePdf != null) {
+                _broadcastLivekitData({
+                  '_event': 'pdf_sync',
+                  ..._pdfSyncState.toJson(),
+                });
+              }
               if (_drawingStrokes.isNotEmpty) {
                 _broadcastLivekitData({
                   '_event': 'talaqqi_annotation',
@@ -2018,6 +2335,34 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         })
         ..on<RoomDisconnectedEvent>((_) {
           if (mounted) setState(() => _isLocalReconnecting = false);
+        })
+        ..on<ParticipantConnectionQualityUpdatedEvent>((event) {
+          if (mounted) {
+            final isLocal = event.participant is LocalParticipant ||
+                (room.localParticipant != null &&
+                    event.participant.identity == room.localParticipant!.identity);
+            final quality = event.connectionQuality;
+            setState(() {
+              if (isLocal) {
+                _localConnectionQuality = quality;
+              } else {
+                final isSantri = event.participant.identity.startsWith('santri');
+                final isGuru = event.participant.identity.startsWith('guru') || (!isSantri);
+                if ((widget.isGuru && isSantri) || (!widget.isGuru && isGuru)) {
+                  _remoteConnectionQuality = quality;
+                }
+                final pKey = _normalizeParticipantKey(event.participant.identity);
+                final pNameKey = _normalizeParticipantKey(event.participant.name);
+                for (final p in _halaqohRoster.values) {
+                  final itemKey = _normalizeParticipantKey(p.id);
+                  final itemNameKey = _normalizeParticipantKey(p.name);
+                  if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
+                    p.connectionQuality = quality;
+                  }
+                }
+              }
+            });
+          }
         })
         ..on<DataReceivedEvent>((event) {
           if (!widget.isGuru) {
@@ -2229,6 +2574,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   'is_whiteboard': true,
                 });
               }
+              if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf && _activePdf != null) {
+                _broadcastLivekitData({
+                  '_event': 'pdf_sync',
+                  ..._pdfSyncState.toJson(),
+                });
+              }
               if (_drawingStrokes.isNotEmpty) {
                 _broadcastLivekitData({
                   '_event': 'talaqqi_annotation',
@@ -2262,6 +2613,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 if (!hasSantri) {
                   _isRemoteSantriCameraOn = false;
                   _remoteVideoTrack = null;
+                  _remoteSantriName = '';
+                }
+                // Jika santri disconnect di kelas privat, otomatis buka kunci ruang di DB
+                if (widget.classType == 'private') {
+                  unawaited(
+                    SupabaseService.updateSessionOccupied(
+                      orgId: _effectiveOrgId,
+                      isOccupied: false,
+                      studentName: '',
+                    ).timeout(const Duration(seconds: 4), onTimeout: () {}),
+                  );
                 }
               } else {
                 final isGuruDisconnected = event.participant.identity.startsWith('guru') ||
@@ -2296,6 +2658,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         final isGuru = p.identity.startsWith('guru') || (!isSantri);
         if (widget.isGuru && isSantri) {
           _isRemoteSantriOnline = true;
+          _remoteConnectionQuality = p.connectionQuality;
           final sName = p.name.isNotEmpty ? p.name : 'Santri';
           final sId = p.identity;
           _upsertHalaqohParticipant(
@@ -2303,10 +2666,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             name: sName,
             joinedAt: DateTime.now(),
             isOnline: true,
+            connectionQuality: p.connectionQuality,
           );
           if (p.name.isNotEmpty) _remoteSantriName = p.name;
         } else if (!widget.isGuru && isGuru) {
           _isRemoteGuruLive = true;
+          _remoteConnectionQuality = p.connectionQuality;
           if (p.name.isNotEmpty) _remoteGuruName = p.name;
         }
         for (final pub in p.videoTrackPublications) {
@@ -2374,9 +2739,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         }
       }
 
-      setState(() {
-        _isLivekitConnected = true;
-      });
+      if (mounted) {
+        setState(() {
+          _isLivekitConnected = true;
+        });
+      }
       debugPrint('[Wasl LiveKit] Terhubung ke LiveKit Room: $roomName');
     } catch (e) {
       debugPrint('[Wasl LiveKit] Koneksi LiveKit gagal: $e');
@@ -2954,6 +3321,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                                                   color: Colors.white54,
                                                 ),
                                               ),
+                                              const SizedBox(width: 8),
+                                              _buildNetworkQualityIndicator(
+                                                quality: p.connectionQuality,
+                                                height: 9.5,
+                                                showLabel: true,
+                                              ),
                                             ],
                                           ),
                                         ],
@@ -3140,8 +3513,19 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     );
   }
 
-  void _handleSessionEndedByTeacher() {
+  void _handleSessionEndedByTeacher({bool force = false}) {
     if (_isSessionEndedDialogShown || !mounted || widget.isGuru) return;
+
+    if (!force) {
+      final joinDuration = DateTime.now().difference(_myJoinTime).inSeconds;
+      // Grace period 6 detik saat santri baru join agar tidak terpental saat WebRTC connect
+      if (joinDuration < 6) return;
+      final hasGuruInLivekit = _livekitRoom?.remoteParticipants.values.any(
+              (p) => p.identity.startsWith('guru') || (!widget.isGuru && _livekitRoom!.remoteParticipants.isNotEmpty)) ??
+          false;
+      if (hasGuruInLivekit) return;
+    }
+
     _isSessionEndedDialogShown = true;
 
     showDialog(
@@ -3327,7 +3711,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                         ).timeout(const Duration(seconds: 4), onTimeout: () {}),
                       );
 
-                      // 3. Langsung tutup dialog & kembali ke Beranda Guru secara instan (<50ms)
+                      // 3. Auto-cleanup file PDF di Supabase Storage untuk menghemat kuota
+                      unawaited(
+                        PdfStorageService.cleanupSessionPdfs(_effectiveOrgId),
+                      );
+
+                      // 4. Langsung tutup dialog & kembali ke Beranda Guru secara instan (<50ms)
                       Navigator.pop(dialogCtx);
                       Navigator.pop(context, true);
                     },
@@ -3528,40 +3917,69 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             fit: StackFit.expand,
             children: [
               // ================================================================
-              // 1. TAMPILAN UTAMA GURU / STAGE (KAMERA ATAU AVATAR GURU)
+              // 1. TAMPILAN UTAMA GURU / STAGE (KAMERA ATAU AVATAR GURU / MUSHAF / PDF)
+              // Mode Immersive: Ketuk panggung untuk toggle kontrol ala Zoom/Meet
               // ================================================================
               Positioned.fill(
-                child: _buildTeacherMainStage(context),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _toggleControlsVisibility,
+                  child: _buildTeacherMainStage(context),
+                ),
               ),
 
               // ================================================================
-              // 2. TOP STATUS BAR (PERMANENTLY VISIBLE & STABLE)
+              // 2. TOP STATUS BAR (ANIMATED SLIDE & OPACITY ALA ZOOM / GOOGLE MEET)
               // ================================================================
               Positioned(
                 top: 14,
                 left: 0,
                 right: 0,
-                child: ResponsiveContentContainer(
-                  maxContentWidth: 720,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _buildTopHeader(context),
+                child: AnimatedSlide(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeInOut,
+                  offset: _areControlsVisible ? Offset.zero : const Offset(0, -1.2),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 250),
+                    opacity: _areControlsVisible ? 1.0 : 0.0,
+                    child: IgnorePointer(
+                      ignoring: !_areControlsVisible,
+                      child: ResponsiveContentContainer(
+                        maxContentWidth: 720,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: _buildTopHeader(context),
+                      ),
+                    ),
+                  ),
                 ),
               ),
 
               // ================================================================
-              // 3. BOTTOM CONTROL DOCK (PERMANENTLY VISIBLE & STABLE)
+              // 3. BOTTOM CONTROL DOCK (ANIMATED SLIDE & OPACITY ALA ZOOM / GOOGLE MEET)
               // ================================================================
               Positioned(
                 bottom: (MediaQuery.of(context).orientation == Orientation.landscape &&
                         MediaQuery.of(context).size.height < 560)
                     ? 8
-                    : 20,
+                    : 16,
                 left: 0,
                 right: 0,
-                child: ResponsiveContentContainer(
-                  maxContentWidth: 560,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _buildCallControls(context),
+                child: AnimatedSlide(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeInOut,
+                  offset: _areControlsVisible ? Offset.zero : const Offset(0, 1.2),
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 250),
+                    opacity: _areControlsVisible ? 1.0 : 0.0,
+                    child: IgnorePointer(
+                      ignoring: !_areControlsVisible,
+                      child: ResponsiveContentContainer(
+                        maxContentWidth: 620,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: _buildCallControls(context),
+                      ),
+                    ),
+                  ),
                 ),
               ),
 
@@ -3589,6 +4007,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // ============================================================================
   Widget _buildTopHeader(BuildContext context) {
     final isHalaqoh = widget.classType == 'halaqoh';
+    final screenWidth = MediaQuery.of(context).size.width;
+    final isCompact = screenWidth < 400;
 
     return Center(
       child: ClipRRect(
@@ -3596,9 +4016,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: isCompact ? 10 : 14,
+              vertical: isCompact ? 6 : 8,
+            ),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F172A).withValues(alpha: 0.85),
+              color: const Color(0xFF0F172A).withValues(alpha: 0.88),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: Colors.white.withValues(alpha: 0.16),
@@ -3612,99 +4035,129 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ],
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: AppColors.liveIndicator,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.liveIndicator.withValues(alpha: 0.6),
-                        blurRadius: 6,
-                        spreadRadius: 1,
-                      ),
-                    ],
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: AppColors.liveIndicator,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.liveIndicator.withValues(alpha: 0.6),
+                          blurRadius: 6,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                ValueListenableBuilder<int>(
-                  valueListenable: _sessionSecondsNotifier,
-                  builder: (context, seconds, _) {
-                    return Text(
-                      'LIVE ${_formatDuration(seconds)}',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                        letterSpacing: 0.5,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  width: 1,
-                  height: 13,
-                  color: Colors.white24,
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: isHalaqoh
-                        ? AppColors.brandGold.withValues(alpha: 0.18)
-                        : AppColors.brandMint.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
+                  const SizedBox(width: 7),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _sessionSecondsNotifier,
+                    builder: (context, seconds, _) {
+                      return Text(
+                        'LIVE ${_formatDuration(seconds)}',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: isCompact ? 12 : 13,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 0.5,
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 1,
+                    height: 12,
+                    color: Colors.white24,
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
                       color: isHalaqoh
-                          ? AppColors.brandGold.withValues(alpha: 0.35)
-                          : AppColors.brandMint.withValues(alpha: 0.35),
+                          ? AppColors.brandGold.withValues(alpha: 0.18)
+                          : AppColors.brandMint.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: isHalaqoh
+                            ? AppColors.brandGold.withValues(alpha: 0.35)
+                            : AppColors.brandMint.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Text(
+                      isCompact
+                          ? (isHalaqoh ? 'Halaqoh' : 'Private')
+                          : (isHalaqoh ? 'Halaqoh (Maks 10)' : 'Private (Maks 1)'),
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: isHalaqoh ? AppColors.brandGold : AppColors.brandMint,
+                      ),
                     ),
                   ),
-                  child: Text(
-                    isHalaqoh ? 'Halaqoh (Maks 10)' : 'Private (Maks 1)',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isHalaqoh ? AppColors.brandGold : AppColors.brandMint,
-                    ),
-                  ),
-                ),
 
-                // Button / Badge for Halaqoh:
-                if (isHalaqoh) ...[
-                  if (widget.isGuru) ...[
-                    const SizedBox(width: 8),
-                    InkWell(
-                      onTap: _showHalaqohRosterSheet,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
+                  // Button / Badge for Halaqoh:
+                  if (isHalaqoh) ...[
+                    if (widget.isGuru) ...[
+                      const SizedBox(width: 7),
+                      InkWell(
+                        onTap: _showHalaqohRosterSheet,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFD97706).withValues(alpha: 0.4),
+                                blurRadius: 6,
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.groups_rounded, size: 13, color: Colors.black),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${_halaqohRoster.length} Santri',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.black,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ] else if (_isSpotlightedByTeacher) ...[
+                      const SizedBox(width: 7),
+                      Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
-                          ),
+                          color: AppColors.brandGold,
                           borderRadius: BorderRadius.circular(8),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFD97706).withValues(alpha: 0.4),
-                              blurRadius: 6,
-                            ),
-                          ],
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.groups_rounded, size: 13, color: Colors.black),
+                            const Icon(Icons.stars_rounded, size: 13, color: Colors.black),
                             const SizedBox(width: 4),
                             Text(
-                              '${_halaqohRoster.length} Santri',
+                              'Giliran Anda',
                               style: GoogleFonts.plusJakartaSans(
-                                fontSize: 11,
+                                fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
                                 color: Colors.black,
                               ),
@@ -3712,74 +4165,50 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                           ],
                         ),
                       ),
-                    ),
-                  ] else if (_isSpotlightedByTeacher) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: AppColors.brandGold,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.stars_rounded, size: 13, color: Colors.black),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Giliran Anda',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.black,
+                    ],
+                  ],
+
+                  // Tombol Bagikan Link / Undang untuk Ustadz
+                  if (widget.isGuru) ...[
+                    const SizedBox(width: 7),
+                    InkWell(
+                      onTap: () {
+                        ShareClassModal.show(
+                          context,
+                          orgId: _effectiveOrgId,
+                          orgName: widget.orgName,
+                          teacherName: widget.guruName,
+                          classType: _effectiveClassType,
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white24, width: 0.9),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.share_rounded, size: 12.5, color: Colors.white70),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Undang',
+                              style: GoogleFonts.plusJakartaSans(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white70,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ],
-
-                // Tombol Bagikan Link / Undang untuk Ustadz
-                if (widget.isGuru) ...[
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      ShareClassModal.show(
-                        context,
-                        orgId: _effectiveOrgId,
-                        orgName: widget.orgName,
-                        teacherName: widget.guruName,
-                        classType: _effectiveClassType,
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white24, width: 0.9),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.share_rounded, size: 12.5, color: Colors.white70),
-                          const SizedBox(width: 4.5),
-                          Text(
-                            'Undang',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -4221,13 +4650,17 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         color: const Color(0xFF0F172A),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: borderColor.withValues(alpha: 0.55),
-          width: 1.5,
+          color: isMicActive
+              ? borderColor.withValues(alpha: 0.85)
+              : borderColor.withValues(alpha: 0.45),
+          width: isMicActive ? 1.8 : 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
-            blurRadius: 14,
+            color: isMicActive
+                ? borderColor.withValues(alpha: 0.22)
+                : Colors.black.withValues(alpha: 0.45),
+            blurRadius: isMicActive ? 16 : 12,
             offset: const Offset(0, 4),
           ),
         ],
@@ -4404,6 +4837,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                         color: Colors.white,
                       ),
                     ),
+                    const SizedBox(width: 6),
+                    _buildNetworkQualityIndicator(
+                      quality: isSelf
+                          ? _localConnectionQuality
+                          : (isTeacher
+                              ? _remoteConnectionQuality
+                              : (_halaqohRoster[targetKey]?.connectionQuality ?? _remoteConnectionQuality)),
+                      height: isCompact ? 9 : 11,
+                    ),
                   ],
                 ),
               ),
@@ -4411,6 +4853,103 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildNetworkQualityIndicator({
+    required ConnectionQuality quality,
+    double height = 12.0,
+    bool showLabel = false,
+  }) {
+    Color activeColor;
+    int activeBars;
+    String label;
+
+    switch (quality) {
+      case ConnectionQuality.excellent:
+        activeColor = const Color(0xFF10B981);
+        activeBars = 3;
+        label = 'Bagus';
+        break;
+      case ConnectionQuality.good:
+        activeColor = const Color(0xFFF59E0B);
+        activeBars = 2;
+        label = 'Sedang';
+        break;
+      case ConnectionQuality.poor:
+        activeColor = const Color(0xFFEF4444);
+        activeBars = 1;
+        label = 'Lemah';
+        break;
+      case ConnectionQuality.lost:
+        activeColor = const Color(0xFFEF4444);
+        activeBars = 0;
+        label = 'Terputus';
+        break;
+      case ConnectionQuality.unknown:
+        activeColor = const Color(0xFF10B981);
+        activeBars = 3;
+        label = 'Stabil';
+        break;
+    }
+
+    final barWidth = (height * 0.24).clamp(2.0, 3.5);
+    final spacing = (height * 0.16).clamp(1.5, 2.5);
+
+    final barsWidget = Tooltip(
+      message: 'Kualitas Jaringan: $label',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Container(
+            width: barWidth,
+            height: height * 0.45,
+            decoration: BoxDecoration(
+              color: activeBars >= 1 ? activeColor : Colors.white24,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+          SizedBox(width: spacing),
+          Container(
+            width: barWidth,
+            height: height * 0.72,
+            decoration: BoxDecoration(
+              color: activeBars >= 2 ? activeColor : Colors.white24,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+          SizedBox(width: spacing),
+          Container(
+            width: barWidth,
+            height: height,
+            decoration: BoxDecoration(
+              color: activeBars >= 3 ? activeColor : Colors.white24,
+              borderRadius: BorderRadius.circular(1.5),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!showLabel) {
+      return barsWidget;
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        barsWidget,
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: (height * 0.9).clamp(9.5, 12.0),
+            fontWeight: FontWeight.w700,
+            color: activeColor,
+          ),
+        ),
+      ],
     );
   }
 
@@ -4473,15 +5012,31 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 ),
               ),
               SizedBox(height: isCompact ? 4 : 8),
-              Text(
-                name,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: isCompact ? 11 : 14.5,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: isCompact ? 11 : 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _buildNetworkQualityIndicator(
+                    quality: isSelf
+                        ? _localConnectionQuality
+                        : (isTeacher
+                            ? _remoteConnectionQuality
+                            : (_halaqohRoster[_normalizeParticipantKey(_spotlightedStudentId ?? _spotlightedStudentName ?? name)]?.connectionQuality ?? _remoteConnectionQuality)),
+                    height: isCompact ? 10 : 13,
+                  ),
+                ],
               ),
               SizedBox(height: isCompact ? 1 : 3),
               Text(
@@ -4611,7 +5166,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             // 3. Floating Annotation Toolbar untuk Guru (Terletak Rapi di Pojok Kanan Bawah agar Tidak Menutupi Teks Quran)
             if (widget.isGuru)
               Positioned(
-                bottom: context.responsiveValue<double>(mobile: 94, tablet: 98),
+                bottom: (isLandscape && MediaQuery.of(context).size.height < 560)
+                    ? 58
+                    : (constraints.maxWidth < 520 ? 82 : 88),
                 right: 14,
                 child: AnnotationToolbar(
                   activeTool: _activeAnnotationTool,
@@ -4642,7 +5199,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 (_drawingStrokes.isNotEmpty ||
                     _canvasMode == TalaqqiCanvasMode.whiteboard))
               Positioned(
-                bottom: context.responsiveValue<double>(mobile: 94, tablet: 98),
+                bottom: (isLandscape && MediaQuery.of(context).size.height < 560)
+                    ? 58
+                    : 84,
                 right: 14,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
@@ -4786,23 +5345,27 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
               const SizedBox(width: 14),
 
-              // 2. SISI KANAN: MUSHAF AL-QUR'AN ATAU PAPAN TULIS
+              // 2. SISI KANAN: MUSHAF AL-QUR'AN, PAPAN TULIS, ATAU PDF
               Expanded(
                 child: Column(
                   children: [
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 680),
-                        child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                            ? _buildWhiteboardSubHeader()
-                            : _buildMushafSubHeader(),
+                    if (_canvasMode != TalaqqiCanvasMode.pdf)
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 680),
+                          child: _canvasMode == TalaqqiCanvasMode.whiteboard
+                              ? _buildWhiteboardSubHeader()
+                              : _buildMushafSubHeader(),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
+                    if (_canvasMode != TalaqqiCanvasMode.pdf)
+                      const SizedBox(height: 8),
                     Expanded(
-                      child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                          ? _buildWhiteboardContent(context)
-                          : _buildMushafWithDrawingCanvas(context),
+                      child: _canvasMode == TalaqqiCanvasMode.pdf
+                          ? _buildPdfViewerStage(context)
+                          : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                              ? _buildWhiteboardContent(context)
+                              : _buildMushafWithDrawingCanvas(context)),
                     ),
                   ],
                 ),
@@ -4828,7 +5391,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               child: SizedBox(
-                height: 125,
+                height: 112,
                 child: (widget.classType == 'halaqoh')
                     ? (_spotlightedStudentId == null && _spotlightedStudentName == null)
                         ? _buildParticipantCard(
@@ -4892,23 +5455,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               ),
             ),
 
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 680),
-                  child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                      ? _buildWhiteboardSubHeader()
-                      : _buildMushafSubHeader(),
+            if (_canvasMode != TalaqqiCanvasMode.pdf)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 680),
+                    child: _canvasMode == TalaqqiCanvasMode.whiteboard
+                        ? _buildWhiteboardSubHeader()
+                        : _buildMushafSubHeader(),
+                  ),
                 ),
               ),
-            ),
 
-            // Content Area: Mushaf dengan Layer Coretan atau Papan Tulis
+            // Content Area: Mushaf dengan Layer Coretan, Papan Tulis, atau PDF
             Expanded(
-              child: _canvasMode == TalaqqiCanvasMode.whiteboard
-                  ? _buildWhiteboardContent(context)
-                  : _buildMushafWithDrawingCanvas(context),
+              child: _canvasMode == TalaqqiCanvasMode.pdf
+                  ? _buildPdfViewerStage(context)
+                  : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                      ? _buildWhiteboardContent(context)
+                      : _buildMushafWithDrawingCanvas(context)),
             ),
           ],
         ),
@@ -5280,11 +5846,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           physics: widget.isGuru
               ? const BouncingScrollPhysics()
               : const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(
+          padding: EdgeInsets.only(
             left: 12,
             right: 12,
             top: 10,
-            bottom: 92, // Spacing for bottom control dock
+            bottom: (MediaQuery.of(context).orientation == Orientation.landscape)
+                ? 68
+                : (widget.isGuru ? 84 : 80), // Dynamic spacing for bottom control dock
           ),
           itemCount: _currentVerses.length,
           itemBuilder: (context, index) {
@@ -5453,15 +6021,27 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   // ============================================================================
   // BOTTOM CALL CONTROL DOCK (PREMIUM UNIFORM EQUAL-SIZED BUTTONS)
   // ============================================================================
+  // ============================================================================
+  // BOTTOM CALL CONTROL DOCK (STREAMLINED SINGLE-ROW ALA ZOOM & GOOGLE MEET)
+  // RESPONSIVE, ERGONOMIC, NON-OBTRUSIVE & ANTI-BLOCKING KAMERA
+  // ============================================================================
   Widget _buildCallControls(BuildContext context) {
+    final orientation = MediaQuery.of(context).orientation;
+    final isLandscape = orientation == Orientation.landscape;
+    final screenHeight = MediaQuery.of(context).size.height;
+    final isCompactLandscape = isLandscape && screenHeight < 560;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompactLandscape ? 8 : 10,
+            vertical: isCompactLandscape ? 5 : 7,
+          ),
           decoration: BoxDecoration(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.90),
+            color: const Color(0xFF0F172A).withValues(alpha: 0.94),
             borderRadius: BorderRadius.circular(24),
             border: Border.all(
               color: Colors.white.withValues(alpha: 0.18),
@@ -5469,7 +6049,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.55),
+                color: Colors.black.withValues(alpha: 0.60),
                 blurRadius: 24,
                 offset: const Offset(0, 8),
               ),
@@ -5477,11 +6057,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           ),
           child: Row(
             children: [
-              // 1. Mic (Equal Width)
+              // 1. Tombol Mikrofon (Mute / Unmute)
               Expanded(
                 child: _buildUniformControlButton(
                   icon: _isMicOn ? Icons.mic_rounded : Icons.mic_off_rounded,
-                  label: _isMicOn ? 'Mic On' : 'Mic Off',
+                  label: _isMicOn ? 'Mic On' : 'Mute',
                   isActive: _isMicOn,
                   activeColor: AppColors.brandMint,
                   activeGradient: const LinearGradient(
@@ -5492,20 +6072,18 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   onTap: _toggleMic,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 5),
 
-              // 2. Camera (Equal Width - Disembunyikan untuk Santri Penyimak di Mode Halaqoh)
+              // 2. Tombol Kamera (On / Off)
               if (widget.isGuru || widget.classType != 'halaqoh' || _isSpotlightedByTeacher) ...[
                 Expanded(
                   child: _buildUniformControlButton(
                     icon: _isCameraLoading
                         ? Icons.hourglass_top_rounded
-                        : (_isCameraOn
-                            ? Icons.videocam_rounded
-                            : Icons.videocam_off_rounded),
+                        : (_isCameraOn ? Icons.videocam_rounded : Icons.videocam_off_rounded),
                     label: _isCameraLoading
                         ? 'Buka...'
-                        : (_isCameraOn ? 'Kamera' : 'Kamera'),
+                        : (_isCameraOn ? 'Kamera' : 'Cam Off'),
                     isActive: _isCameraOn,
                     activeColor: AppColors.brandTeal,
                     activeGradient: const LinearGradient(
@@ -5516,52 +6094,57 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                     onTap: _toggleCamera,
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 5),
               ],
 
-              // 3. Tombol Mushaf & Papan Tulis (Guru) / Tanya (Santri)
+              // 3. Tombol Tengah:
+              //    - Untuk Guru: Selector Alat Ajar (Mushaf / Papan Tulis / Kitab PDF)
+              //    - Untuk Santri: Angkat Tangan / Tanya Ulang
               if (widget.isGuru) ...[
                 Expanded(
                   child: _buildUniformControlButton(
-                    icon: Icons.menu_book_rounded,
-                    label: 'Mushaf',
-                    isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
-                    activeColor: AppColors.brandGold,
-                    activeGradient: const LinearGradient(
-                      colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                    ),
-                    onTap: () {
-                      _onUserInteracted();
-                      _openMushafSelector();
-                    },
+                    icon: _isMushafOpen
+                        ? (_canvasMode == TalaqqiCanvasMode.pdf
+                            ? Icons.picture_as_pdf_rounded
+                            : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                                ? Icons.draw_rounded
+                                : Icons.menu_book_rounded))
+                        : Icons.auto_stories_rounded,
+                    label: _isMushafOpen
+                        ? (_canvasMode == TalaqqiCanvasMode.pdf
+                            ? (_sessionPdfs.length > 1 ? 'Kitab (${_sessionPdfs.length})' : 'Kitab')
+                            : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                                ? 'Papan'
+                                : 'Mushaf'))
+                        : 'Alat Ajar',
+                    isActive: _isMushafOpen,
+                    activeColor: _canvasMode == TalaqqiCanvasMode.pdf
+                        ? const Color(0xFF38BDF8)
+                        : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                            ? AppColors.brandTeal
+                            : AppColors.brandGold),
+                    activeGradient: _isMushafOpen
+                        ? (_canvasMode == TalaqqiCanvasMode.pdf
+                            ? const LinearGradient(
+                                colors: [Color(0xFF0284C7), Color(0xFF38BDF8)],
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                              )
+                            : (_canvasMode == TalaqqiCanvasMode.whiteboard
+                                ? const LinearGradient(
+                                    colors: [Color(0xFF0D9488), Color(0xFF14B8A6)],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  )
+                                : const LinearGradient(
+                                    colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                  )))
+                        : null,
+                    onTap: () => _showTeachingToolsSheet(context),
                   ),
                 ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: _buildUniformControlButton(
-                    icon: Icons.draw_rounded,
-                    label: 'Papan Tulis',
-                    isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
-                    activeColor: AppColors.brandTeal,
-                    activeGradient: const LinearGradient(
-                      colors: [Color(0xFF0D9488), Color(0xFF14B8A6)],
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                    ),
-                    onTap: () {
-                      _onUserInteracted();
-                      if (_isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard) {
-                        _closeMushafOrWhiteboard();
-                      } else {
-                        setState(() => _isDrawingActive = true);
-                        _setCanvasMode(TalaqqiCanvasMode.whiteboard);
-                      }
-                    },
-                  ),
-                ),
-
               ] else ...[
                 Expanded(
                   child: _buildUniformControlButton(
@@ -5580,17 +6163,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               ],
               const SizedBox(width: 5),
 
-              // 5. Speaker / Headset Output (Equal Width)
+              // 4. Tombol Speaker / Headset
               Expanded(
                 child: _buildUniformControlButton(
-                  icon: _isSpeakerOn
-                      ? Icons.volume_up_rounded
-                      : Icons.headphones_rounded,
+                  icon: _isSpeakerOn ? Icons.volume_up_rounded : Icons.headphones_rounded,
                   label: _isSpeakerOn ? 'Speaker' : 'Headset',
                   isActive: true,
-                  activeColor: _isSpeakerOn
-                      ? AppColors.brandGold
-                      : AppColors.brandMint,
+                  activeColor: _isSpeakerOn ? AppColors.brandGold : AppColors.brandMint,
                   activeGradient: _isSpeakerOn
                       ? const LinearGradient(
                           colors: [Color(0xFFD97706), Color(0xFFF59E0B)],
@@ -5605,13 +6184,15 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   onTap: _toggleSpeaker,
                 ),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 6),
+              Container(width: 1, height: 24, color: Colors.white24),
+              const SizedBox(width: 6),
 
-              // 6. End Call Button (Exact Same Width & Height as the rest!)
+              // 5. Tombol Akhiri / Keluar Kelas (Merah)
               Expanded(
                 child: _buildUniformControlButton(
                   icon: Icons.call_end_rounded,
-                  label: 'Selesai',
+                  label: widget.isGuru ? 'Selesai' : 'Keluar',
                   isActive: true,
                   activeColor: const Color(0xFFE11D48),
                   activeGradient: const LinearGradient(
@@ -5629,6 +6210,226 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     );
   }
 
+  /// Modal Bottom Sheet untuk Pemilihan Media Belajar Guru (Mushaf, Whiteboard, Kitab PDF)
+  void _showTeachingToolsSheet(BuildContext context) {
+    _onUserInteracted();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Icon(Icons.auto_stories_rounded, color: AppColors.brandGold, size: 20),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Pilih Media & Alat Belajar',
+                      style: GoogleFonts.plusJakartaSans(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+
+                // 1. Mushaf Al-Qur'an
+                _buildToolOptionCard(
+                  title: 'Mushaf Al-Qur\'an',
+                  subtitle: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf
+                      ? 'Sedang Aktif (Surah $_currentSurahName)'
+                      : 'Buka Surah & Ayat untuk tilawah bersama',
+                  icon: Icons.menu_book_rounded,
+                  iconColor: AppColors.brandGold,
+                  isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openMushafSelector();
+                  },
+                ),
+                const SizedBox(height: 8),
+
+                // 2. Papan Tulis Digital
+                _buildToolOptionCard(
+                  title: 'Papan Tulis Digital',
+                  subtitle: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard
+                      ? 'Sedang Aktif (Kanvas Kosong)'
+                      : 'Coret & jelaskan kaidah tajwid / catatan bebas',
+                  icon: Icons.draw_rounded,
+                  iconColor: AppColors.brandTeal,
+                  isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    setState(() => _isDrawingActive = true);
+                    _setCanvasMode(TalaqqiCanvasMode.whiteboard);
+                  },
+                ),
+                const SizedBox(height: 8),
+
+                // 3. Kitab PDF
+                _buildToolOptionCard(
+                  title: _sessionPdfs.isNotEmpty
+                      ? (_sessionPdfs.length > 1 ? 'Kitab PDF (${_sessionPdfs.length} File)' : 'Kitab PDF')
+                      : 'Kitab PDF (Belum Diunggah)',
+                  subtitle: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf
+                      ? 'Sedang Aktif (${_activePdf?.fileName ?? "Dokumen"})'
+                      : (_sessionPdfs.isNotEmpty
+                          ? 'Buka modul / kitab yang telah diunggah'
+                          : 'Unggah file PDF saat membuat kelas'),
+                  icon: Icons.picture_as_pdf_rounded,
+                  iconColor: const Color(0xFF38BDF8),
+                  isActive: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.pdf,
+                  isDisabled: _sessionPdfs.isEmpty,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    if (_sessionPdfs.isNotEmpty) {
+                      _togglePdfMode();
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+
+                // 4. Tutup Media / Mode Tatap Muka Penuh
+                if (_isMushafOpen) ...[
+                  _buildToolOptionCard(
+                    title: 'Tutup Media Belajar',
+                    subtitle: 'Kembali ke mode tatap muka kamera penuh',
+                    icon: Icons.fullscreen_rounded,
+                    iconColor: const Color(0xFFF43F5E),
+                    isActive: false,
+                    isDestructive: true,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _closeMushafOrWhiteboard();
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Card Pilihan Media Belajar di Modal Bottom Sheet
+  Widget _buildToolOptionCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color iconColor,
+    required bool isActive,
+    required VoidCallback onTap,
+    bool isDisabled = false,
+    bool isDestructive = false,
+  }) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: isDisabled ? null : onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: isActive
+                ? iconColor.withValues(alpha: 0.15)
+                : (isDestructive ? const Color(0xFFF43F5E).withValues(alpha: 0.1) : Colors.white.withValues(alpha: 0.05)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isActive
+                  ? iconColor.withValues(alpha: 0.6)
+                  : (isDestructive ? const Color(0xFFF43F5E).withValues(alpha: 0.4) : Colors.white.withValues(alpha: 0.1)),
+              width: isActive ? 1.4 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: (isDisabled ? Colors.white24 : iconColor).withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  icon,
+                  color: isDisabled ? Colors.white38 : iconColor,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: isDisabled ? Colors.white38 : (isDestructive ? const Color(0xFFFDA4AF) : Colors.white),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.plusJakartaSans(
+                        color: isDisabled ? Colors.white24 : Colors.white60,
+                        fontSize: 11,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              if (isActive)
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: iconColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.check, color: Colors.white, size: 13),
+                )
+              else if (!isDisabled)
+                const Icon(Icons.chevron_right_rounded, color: Colors.white38, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildUniformControlButton({
     required IconData icon,
     required String label,
@@ -5636,18 +6437,19 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     required Color activeColor,
     LinearGradient? activeGradient,
     required VoidCallback onTap,
+    double? height,
   }) {
     final isCompactLandscape = MediaQuery.of(context).orientation == Orientation.landscape &&
         MediaQuery.of(context).size.height < 560;
-    final buttonHeight = isCompactLandscape ? 46.0 : 58.0;
-    final iconSize = isCompactLandscape ? 18.0 : 21.0;
-    final fontSize = isCompactLandscape ? 9.0 : 10.0;
+    final buttonHeight = height ?? (isCompactLandscape ? 42.0 : 48.0);
+    final iconSize = isCompactLandscape ? 16.0 : 18.0;
+    final fontSize = isCompactLandscape ? 8.5 : 9.5;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
           height: buttonHeight,
           decoration: BoxDecoration(
@@ -5655,18 +6457,18 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             color: isActive
                 ? null
                 : Colors.white.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isActive
                   ? activeColor.withValues(alpha: 0.45)
                   : Colors.white.withValues(alpha: 0.12),
-              width: 1.2,
+              width: 1.1,
             ),
             boxShadow: isActive
                 ? [
                     BoxShadow(
                       color: activeColor.withValues(alpha: 0.3),
-                      blurRadius: 10,
+                      blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),
                   ]
@@ -5681,6 +6483,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 size: iconSize,
                 color: isActive ? Colors.white : Colors.white70,
               ),
+              const SizedBox(height: 2),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
                 child: FittedBox(

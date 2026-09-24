@@ -118,6 +118,10 @@ CREATE TABLE IF NOT EXISTS public.talaqqi_sessions (
     current_surah_name VARCHAR(100) DEFAULT 'Al-Fatihah',
     is_mushaf_open BOOLEAN DEFAULT false,
     is_whiteboard BOOLEAN DEFAULT false,
+    canvas_mode VARCHAR(50) DEFAULT 'mushaf',
+    active_pdf_url TEXT,
+    active_pdf_name VARCHAR(255),
+    active_pdf_id VARCHAR(100),
     font_multiplier FLOAT DEFAULT 1.0,
     teacher_mic_on BOOLEAN DEFAULT false,
     teacher_camera_on BOOLEAN DEFAULT false,
@@ -127,6 +131,12 @@ CREATE TABLE IF NOT EXISTS public.talaqqi_sessions (
     spotlighted_student_name VARCHAR(100),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
+
+-- Migrasi aman untuk database yang sudah berjalan (menambahkan kolom jika belum ada)
+ALTER TABLE public.talaqqi_sessions ADD COLUMN IF NOT EXISTS canvas_mode VARCHAR(50) DEFAULT 'mushaf';
+ALTER TABLE public.talaqqi_sessions ADD COLUMN IF NOT EXISTS active_pdf_url TEXT;
+ALTER TABLE public.talaqqi_sessions ADD COLUMN IF NOT EXISTS active_pdf_name VARCHAR(255);
+ALTER TABLE public.talaqqi_sessions ADD COLUMN IF NOT EXISTS active_pdf_id VARCHAR(100);
 
 ALTER TABLE public.talaqqi_sessions ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow public select on talaqqi_sessions" ON public.talaqqi_sessions;
@@ -346,9 +356,14 @@ CREATE POLICY "Admin All Organizations" ON public.organizations FOR ALL USING (t
 DROP POLICY IF EXISTS "Admin All Organization Codes" ON public.organization_codes;
 CREATE POLICY "Admin All Organization Codes" ON public.organization_codes FOR ALL USING (true) WITH CHECK (true);
 
-DROP POLICY IF EXISTS "Admin All Teacher Devices" ON public.teacher_devices;
-CREATE POLICY "Admin All Teacher Devices" ON public.teacher_devices FOR ALL USING (true) WITH CHECK (true);
+-- ==============================================================================
+-- 9. SUPABASE STORAGE: BUCKET TALAQQI_PDFS & POLICIES
+-- ==============================================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('talaqqi_pdfs', 'talaqqi_pdfs', true)
+ON CONFLICT (id) DO NOTHING;
 
-DROP POLICY IF EXISTS "Admin All Activation Logs" ON public.activation_logs;
-CREATE POLICY "Admin All Activation Logs" ON public.activation_logs FOR ALL USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Public Access Talaqqi PDFs" ON storage.objects;
+CREATE POLICY "Public Access Talaqqi PDFs" ON storage.objects
+FOR ALL USING (bucket_id = 'talaqqi_pdfs') WITH CHECK (bucket_id = 'talaqqi_pdfs');
 
