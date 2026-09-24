@@ -264,6 +264,15 @@ class SupabaseService {
           final data = Map<String, dynamic>.from(payload);
           _emitRealtimeEvent(orgId, 'session_update', data);
         })
+        .onBroadcast(event: 'session_ended', callback: (payload) {
+          final data = Map<String, dynamic>.from(payload);
+          _emitRealtimeEvent(orgId, 'session_update', {
+            'is_live': false,
+            'active_student_count': 0,
+            'active_student_name': '',
+            ...data,
+          });
+        })
         .onBroadcast(event: 'mushaf_sync', callback: (payload) {
           final data = Map<String, dynamic>.from(payload);
           _emitRealtimeEvent(orgId, 'mushaf_sync', data);
@@ -302,6 +311,12 @@ class SupabaseService {
             if (newRecord.isNotEmpty) {
               final data = Map<String, dynamic>.from(newRecord);
               _emitRealtimeEvent(orgId, 'session_update', data);
+            } else if (payload.eventType == PostgresChangeEvent.delete) {
+              _emitRealtimeEvent(orgId, 'session_update', {
+                'is_live': false,
+                'active_student_count': 0,
+                'active_student_name': '',
+              });
             }
           },
         )
@@ -430,6 +445,12 @@ class SupabaseService {
             event: 'session_update',
             payload: payload,
           );
+          if (!isLive) {
+            await channel.sendBroadcastMessage(
+              event: 'session_ended',
+              payload: payload,
+            );
+          }
         }
       } catch (e) {
         debugPrint('[Wasl] Supabase Broadcast/Track Error: $e');
@@ -695,15 +716,6 @@ class SupabaseService {
 
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
-          
-          // Jika memory cache lokal mencatat sesi baru saja diakhiri (is_live == false),
-          // cegah race condition atau latensi commit database mengembalikan is_live: true
-          final cached = _inMemorySessionCache[orgId];
-          if (cached != null && cached['is_live'] == false && sessionMap['is_live'] == true) {
-            sessionMap['is_live'] = false;
-            sessionMap['active_student_count'] = 0;
-            sessionMap['active_student_name'] = '';
-          }
 
           // Periksa waktu updated_at: jika lebih dari 75 detik tidak ada heartbeat saat is_live true,
           // anggap sesi telah selesai agar tidak nyangkut.

@@ -877,6 +877,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                                       : Colors.white60,
                                                 ),
                                               ),
+                                              const SizedBox(height: 2),
                                               Text(
                                                 _isTeacherLive
                                                     ? (isPrivateOccupied
@@ -884,7 +885,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                                         : (_activeTeacherName.isNotEmpty
                                                             ? '$_activeTeacherName ($currentClassName)'
                                                             : currentClassName))
-                                                    : 'Menunggu Ustadz...',
+                                                    : 'Menunggu Ustadz/ah...',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: GoogleFonts.plusJakartaSans(
@@ -992,7 +993,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                               ? (isPrivateOccupied
                                                   ? 'Sesi Privat Sedang Berlangsung'
                                                   : 'Masuk $currentClassName')
-                                              : 'Menunggu Ustadz...',
+                                              : 'Menunggu Ustadz/ah...',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.plusJakartaSans(

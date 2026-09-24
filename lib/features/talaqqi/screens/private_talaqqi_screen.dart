@@ -751,14 +751,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         },
       );
 
-      // 2. Cek apakah ada sesi aktif di database agar tidak salah menimpa mode halaqoh
-      final existingSession = await SupabaseService.fetchActiveSession(_effectiveOrgId);
-      if (existingSession != null && existingSession['is_live'] == true) {
-        final existingType = existingSession['class_type'] as String?;
-        if (existingType != null && existingType.isNotEmpty) {
-          _effectiveClassType = existingType;
-        }
-      }
+      // 2. Mode kelas selalu mengikuti apa yang dipilih Ustadz saat membuka room
+      _effectiveClassType = widget.classType;
 
       // Publikasikan status Live Guru
       await SupabaseService.setTalaqqiSessionState(

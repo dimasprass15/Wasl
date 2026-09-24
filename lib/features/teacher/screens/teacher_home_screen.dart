@@ -36,18 +36,11 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   bool _isSessionLive = false;
   String _activeSessionClassType = 'private';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
-  Timer? _pollTimer;
-  DateTime? _lastSessionEndedTime;
 
   @override
   void initState() {
     super.initState();
     _loadSessionAndOrgData();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted && _orgId.isNotEmpty) {
-        _checkActiveSession();
-      }
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         AppUpdateService.showUpdateDialogIfNeeded(context);
@@ -57,7 +50,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   @override
   void dispose() {
-    _pollTimer?.cancel();
     _sessionSub?.cancel();
     super.dispose();
   }
@@ -81,17 +73,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   Future<void> _checkActiveSession() async {
     if (_orgId.isEmpty) return;
-    // Jika guru baru saja mengakhiri sesi dalam 10 detik terakhir,
-    // langsung pastikan status lokal non-aktif & cegah latensi database memicu banner kembali
-    if (_lastSessionEndedTime != null &&
-        DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
-      if (_isSessionLive) {
-        setState(() {
-          _isSessionLive = false;
-        });
-      }
-      return;
-    }
     try {
       final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && mounted) {
@@ -119,11 +100,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
-          if (_lastSessionEndedTime != null &&
-              DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10 &&
-              data['is_live'] == true) {
-            return;
-          }
           final isLive = data['is_live'] == true;
           final classType = data['class_type'] ?? 'private';
           setState(() {
@@ -491,7 +467,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   }
 
   void _toggleLiveSession() {
-    _lastSessionEndedTime = null; // Reset saat Guru membuka sesi baru
     final targetClassType = _isSessionLive ? _activeSessionClassType : _selectedClassType;
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -506,7 +481,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     ).then((endedSession) {
       if (mounted) {
         if (endedSession == true) {
-          _lastSessionEndedTime = DateTime.now();
           setState(() {
             _isSessionLive = false;
           });
