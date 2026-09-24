@@ -8,7 +8,6 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
 import '../../talaqqi/screens/private_talaqqi_screen.dart';
-import '../../talaqqi/screens/halaqoh_talaqqi_screen.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   final String? initialDisplayName;
@@ -39,13 +38,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _activeStudentCount = 0;
   String _activeStudentName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
-  Timer? _sessionPollTimer;
+
 
   @override
   void initState() {
     super.initState();
     _loadSessionAndOrgData();
-    _startSessionPolling();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         AppUpdateService.showUpdateDialogIfNeeded(context);
@@ -55,68 +53,13 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   @override
   void dispose() {
-    _sessionPollTimer?.cancel();
     _sessionSub?.cancel();
     super.dispose();
   }
 
-  DateTime? _lastLiveSignalTime;
-
-  void _startSessionPolling() {
-    _sessionPollTimer?.cancel();
-    _sessionPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-      if (!mounted || _orgId.isEmpty) return;
-      try {
-        final active = await SupabaseService.fetchActiveSession(_orgId);
-        if (active != null && mounted) {
-          _applySessionData(active);
-        }
-      } catch (_) {}
-    });
-  }
-
-  bool _isSessionPayloadFresh(Map<String, dynamic> data) {
-    final isLiveBool = data['is_live'] == true || data['is_live'] == 'true' || data['is_live'] == 1;
-    if (!isLiveBool) return false;
-    final rawUpdatedAt = data['updated_at'];
-    if (rawUpdatedAt == null) return true;
-    try {
-      final rawStr = rawUpdatedAt.toString().trim();
-      DateTime? dt;
-      if (rawStr.endsWith('Z') || rawStr.contains('+') || RegExp(r'-\d\d:\d\d').hasMatch(rawStr)) {
-        dt = DateTime.tryParse(rawStr)?.toUtc();
-      } else {
-        final p = DateTime.tryParse(rawStr);
-        if (p != null) {
-          dt = DateTime.utc(p.year, p.month, p.day, p.hour, p.minute, p.second);
-        }
-      }
-      if (dt != null) {
-        final diff = DateTime.now().toUtc().difference(dt).inSeconds;
-        return diff <= 86400; // Allow live session up to 24h
-      }
-    } catch (_) {}
-    return true;
-  }
-
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-    final freshLive = data.containsKey('is_live') ? _isSessionPayloadFresh(data) : false;
-    bool isLive = freshLive;
-    final now = DateTime.now();
-
-    if (freshLive) {
-      // Sinyal live baru masuk — langsung aktifkan & perbarui timestamp
-      _lastLiveSignalTime = now;
-    } else if (!freshLive && _isTeacherLive && _lastLiveSignalTime != null) {
-      // Guru belum live (is_live=false atau stale), tapi sinyal terakhir live baru 6 detik lalu.
-      // Pertahankan status live sebentar untuk mencegah flickering sesaat.
-      // PENGECUALIAN: jika data berisi is_live=true yang eksplisit, jangan debounce.
-      if (now.difference(_lastLiveSignalTime!).inSeconds < 6) {
-        isLive = true;
-      }
-    }
-
+    final isLive = data['is_live'] == true;
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
@@ -127,18 +70,19 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         ? rawTitle
         : (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private');
 
+    // Jaga persistensi activeStudentCount & activeStudentName agar tidak berkedip saat heartbeat ustadz
     int studentCount = _activeStudentCount;
-    String studentName = _activeStudentName;
     if (!isLive) {
       studentCount = 0;
+    } else if (data.containsKey('active_student_count') && data['active_student_count'] != null) {
+      studentCount = (data['active_student_count'] as num).toInt();
+    }
+
+    String studentName = _activeStudentName;
+    if (!isLive) {
       studentName = '';
-    } else {
-      if (data.containsKey('active_student_count') && data['active_student_count'] != null) {
-        studentCount = (data['active_student_count'] as num).toInt();
-      }
-      if (data.containsKey('active_student_name')) {
-        studentName = (data['active_student_name'] ?? '').toString().trim();
-      }
+    } else if (data.containsKey('active_student_name') && data['active_student_name'] != null) {
+      studentName = data['active_student_name'].toString().trim();
     }
 
     if (_isTeacherLive != isLive ||
@@ -538,72 +482,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
-  void _showHalaqohRoomFullInfo() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.3)),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.groups_rounded, color: Color(0xFFF59E0B), size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Kapasitas Kelas Penuh',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: isDark ? Colors.white : AppColors.brandDarkNavy,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Kelas Halaqoh Ustadz $_activeTeacherName saat ini telah mencapai batas maksimal (10 Santri). Mohon menunggu hingga ada santri yang menyelesaikan sesi.',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            color: isDark ? Colors.white70 : AppColors.textSecondary,
-            height: 1.5,
-          ),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        actions: [
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brandOceanic,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              child: Text(
-                'Mengerti',
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _toggleJoinSession() async {
     if (!_isTeacherLive) return;
 
@@ -611,46 +489,26 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _activeHalaqohName.toLowerCase().contains('halaqoh');
     final isPrivateOccupied = !isHalaqoh &&
         _activeStudentCount > 0 &&
-        _activeStudentName.trim().isNotEmpty &&
-        _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
+        (_activeStudentName.isEmpty || _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase());
 
     if (isPrivateOccupied) {
       _showRoomOccupiedInfo();
       return;
     }
 
-    final isHalaqohFull = isHalaqoh && _activeStudentCount >= 10;
-    if (isHalaqohFull) {
-      _showHalaqohRoomFullInfo();
-      return;
-    }
-
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => isHalaqoh
-            ? HalaqohTalaqqiScreen(
-                guruName: _activeTeacherName,
-                orgName: _orgName,
-                santriName: _displayName,
-                orgId: _orgId,
-                isGuru: false,
-                classType: _activeClassType,
-              )
-            : PrivateTalaqqiScreen(
-                guruName: _activeTeacherName,
-                orgName: _orgName,
-                santriName: _displayName,
-                orgId: _orgId,
-                isGuru: false,
-                classType: _activeClassType,
-              ),
+        builder: (context) => PrivateTalaqqiScreen(
+          guruName: _activeTeacherName,
+          orgName: _orgName,
+          santriName: _displayName,
+          orgId: _orgId,
+          isGuru: false,
+          classType: _activeClassType,
+        ),
       ),
     );
     if (mounted) {
-      setState(() {
-        _activeStudentCount = 0;
-        _activeStudentName = '';
-      });
       _loadSessionAndOrgData();
     }
   }
@@ -962,8 +820,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                           final currentClassName = isHalaqoh ? 'Kelas Halaqoh' : 'Kelas Private';
                           final isPrivateOccupied = !isHalaqoh &&
                               _activeStudentCount > 0 &&
-                              _activeStudentName.trim().isNotEmpty &&
-                              _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
+                              (_activeStudentName.isEmpty || _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase());
 
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

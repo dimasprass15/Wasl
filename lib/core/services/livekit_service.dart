@@ -2,60 +2,13 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
-import 'supabase_service.dart';
 
 class LivekitService {
   static const String defaultLivekitUrl = 'wss://waslapp-q3ms9266.livekit.cloud';
   static const String defaultApiKey = 'API3VTypiDxqVns';
   static const String defaultApiSecret = 'yb4OICnsft1kYuV0N6ObUS49ffysY3U0fiLsb7KXKQIB';
 
-  /// Mendapatkan Access Token JWT untuk LiveKit SFU Room
-  /// Prioritas 1: Minta token aman dari Supabase Backend RPC (ApiSecret tidak terekspos di client)
-  /// Prioritas 2: Gunakan direct token jika disediakan oleh server routing
-  /// Prioritas 3: Fallback ke token signer lokal (Mode Offline / Dev Fallback)
-  static Future<String> getAccessToken({
-    required String roomName,
-    required String participantIdentity,
-    required String participantName,
-    String? orgId,
-    String? directToken,
-    String? apiKey,
-    String? apiSecret,
-    int ttlSeconds = 86400,
-  }) async {
-    // 1. Direct token yang sudah siap pakai
-    if (directToken != null && directToken.isNotEmpty) {
-      return directToken;
-    }
-
-    // 2. Minta dari backend Supabase secara aman
-    try {
-      final backendToken = await SupabaseService.fetchLivekitToken(
-        roomName: roomName,
-        participantIdentity: participantIdentity,
-        participantName: participantName,
-        orgId: orgId,
-      );
-      if (backendToken != null && backendToken.isNotEmpty) {
-        debugPrint('[LiveKit SFU] Token otentikasi aman diterima dari backend.');
-        return backendToken;
-      }
-    } catch (e) {
-      debugPrint('[LiveKit SFU] Fallback backend token: $e');
-    }
-
-    // 3. Fallback Offline / Local Node Signer
-    return generateAccessToken(
-      roomName: roomName,
-      participantIdentity: participantIdentity,
-      participantName: participantName,
-      apiKey: apiKey,
-      apiSecret: apiSecret,
-      ttlSeconds: ttlSeconds,
-    );
-  }
-
-  /// Membuat Access Token JWT untuk LiveKit SFU Room (Offline/Fallback)
+  /// Membuat Access Token JWT untuk LiveKit SFU Room
   static String generateAccessToken({
     required String roomName,
     required String participantIdentity,
@@ -109,14 +62,14 @@ class LivekitService {
     required String token,
   }) async {
     final room = Room(
-      roomOptions: const RoomOptions(
+      roomOptions: RoomOptions(
         adaptiveStream: !kIsWeb, // Nonaktifkan di Web untuk mencegah LiveKit SFU mem-pause track saat fluktuasi bandwidth
         dynacast: !kIsWeb,       // Nonaktifkan di Web agar bitrate video stabil lintas jaringan
-        defaultCameraCaptureOptions: CameraCaptureOptions(
+        defaultCameraCaptureOptions: const CameraCaptureOptions(
           maxFrameRate: 30,
           cameraPosition: CameraPosition.front,
         ),
-        defaultAudioCaptureOptions: AudioCaptureOptions(
+        defaultAudioCaptureOptions: const AudioCaptureOptions(
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
@@ -130,6 +83,17 @@ class LivekitService {
         token,
         connectOptions: const ConnectOptions(
           autoSubscribe: true,
+          rtcConfiguration: RTCConfiguration(
+            iceServers: [
+              RTCIceServer(
+                urls: [
+                  'stun:stun.l.google.com:19302',
+                  'stun:stun1.l.google.com:19302',
+                  'stun:stun2.l.google.com:19302',
+                ],
+              ),
+            ],
+          ),
         ),
       );
       debugPrint('[LiveKit SFU] Berhasil terkoneksi ke room: ${room.name}');

@@ -361,9 +361,6 @@ class SupabaseService {
     bool? teacherCameraOn,
     int? activeStudentCount,
     String? activeStudentName,
-    String? activePdfUrl,
-    String? activePdfName,
-    String? activePdfId,
     String? spotlightedStudentId,
     String? spotlightedStudentName,
   }) async {
@@ -379,9 +376,6 @@ class SupabaseService {
       'is_mushaf_open': isMushafOpen,
       'is_whiteboard': isWhiteboard,
       if (canvasMode != null) 'canvas_mode': canvasMode,
-      if (activePdfUrl != null) 'active_pdf_url': activePdfUrl,
-      if (activePdfName != null) 'active_pdf_name': activePdfName,
-      if (activePdfId != null) 'active_pdf_id': activePdfId,
       if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
       if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
       if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
@@ -392,11 +386,6 @@ class SupabaseService {
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
 
-    _inMemorySessionCache[orgId] = payload;
-    // Saat sesi diakhiri (is_live=false), bersihkan cache agar sesi baru terdeteksi segera
-    if (!isLive) {
-      _inMemorySessionCache.remove(orgId);
-    }
     _emitRealtimeEvent(orgId, 'session_update', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
@@ -413,12 +402,6 @@ class SupabaseService {
           'current_surah_name': surahName,
           'is_mushaf_open': isMushafOpen,
           'is_whiteboard': isWhiteboard,
-          // KRITIS: Selalu tulis canvas_mode dan active_pdf_* ke DB.
-          // Jika tidak PDF mode, null-kan URL agar murid yang join tidak auto-open PDF stale.
-          'canvas_mode': canvasMode ?? 'mushaf',
-          'active_pdf_url': canvasMode == 'pdf' ? activePdfUrl : null,
-          'active_pdf_name': canvasMode == 'pdf' ? activePdfName : null,
-          'active_pdf_id': canvasMode == 'pdf' ? activePdfId : null,
           if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
           if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
           if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
@@ -460,26 +443,10 @@ class SupabaseService {
     required bool isOccupied,
     required String studentName,
   }) async {
-    final currentCache = _inMemorySessionCache[orgId] ?? {};
-    final isLive = currentCache['is_live'] ?? true;
-    final classType = currentCache['class_type'] ?? 'private';
-    final teacherName = currentCache['teacher_name'] ?? '';
-    final halaqohTitle = currentCache['halaqoh_title'] ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private');
-
     final payload = {
-      'org_id': orgId,
-      'is_live': isLive,
-      'class_type': classType,
-      'teacher_name': teacherName,
-      'halaqoh_title': halaqohTitle,
       'active_student_count': isOccupied ? 1 : 0,
       'active_student_name': isOccupied ? studentName : '',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
-    };
-
-    _inMemorySessionCache[orgId] = {
-      ...currentCache,
-      ...payload,
     };
 
     _emitRealtimeEvent(orgId, 'session_occupied', payload);
@@ -515,26 +482,10 @@ class SupabaseService {
     required String? spotlightedStudentId,
     required String? spotlightedStudentName,
   }) async {
-    final currentCache = _inMemorySessionCache[orgId] ?? {};
-    final isLive = currentCache['is_live'] ?? true;
-    final classType = currentCache['class_type'] ?? 'halaqoh';
-    final teacherName = currentCache['teacher_name'] ?? '';
-    final halaqohTitle = currentCache['halaqoh_title'] ?? 'Kelas Halaqoh';
-
     final payload = {
-      'org_id': orgId,
-      'is_live': isLive,
-      'class_type': classType,
-      'teacher_name': teacherName,
-      'halaqoh_title': halaqohTitle,
       'spotlighted_student_id': spotlightedStudentId,
       'spotlighted_student_name': spotlightedStudentName,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
-    };
-
-    _inMemorySessionCache[orgId] = {
-      ...currentCache,
-      ...payload,
     };
 
     _emitRealtimeEvent(orgId, 'session_spotlight', payload);
@@ -694,35 +645,6 @@ class SupabaseService {
     }
   }
 
-  /// Sinkronisasi Dokumen / Kitab PDF Interaktif Real-time
-  static Future<void> syncPdfState({
-    required String orgId,
-    required Map<String, dynamic> pdfState,
-  }) async {
-    final payload = {
-      '_event': 'pdf_sync',
-      ...pdfState,
-      'canvas_mode': 'pdf',
-      'updated_at': DateTime.now().toUtc().toIso8601String(),
-    };
-
-    _emitRealtimeEvent(orgId, 'pdf_sync', payload);
-
-    if (_isInitialized && _client != null && orgId.isNotEmpty) {
-      try {
-        final channel = await _ensureChannel(orgId);
-        if (channel != null) {
-          await channel.sendBroadcastMessage(
-            event: 'pdf_sync',
-            payload: payload,
-          );
-        }
-      } catch (e) {
-        debugPrint('[Wasl] Supabase PDF Sync Error: $e');
-      }
-    }
-  }
-
   /// Santri mengirim interaksi ke Ustadz (Angkat Tangan / Info Santri)
   static Future<void> sendStudentInteraction({
     required String orgId,
@@ -773,9 +695,18 @@ class SupabaseService {
 
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
+          
+          // Jika memory cache lokal mencatat sesi baru saja diakhiri (is_live == false),
+          // cegah race condition atau latensi commit database mengembalikan is_live: true
+          final cached = _inMemorySessionCache[orgId];
+          if (cached != null && cached['is_live'] == false && sessionMap['is_live'] == true) {
+            sessionMap['is_live'] = false;
+            sessionMap['active_student_count'] = 0;
+            sessionMap['active_student_name'] = '';
+          }
 
-          // Sesi hanya dianggap kedaluwarsa jika ditinggalkan sangat lama (misal > 12 jam)
-          // Jangan pernah mendrop sesi aktif hanya karena jeda detik, agar tidak memicu flicker!
+          // Periksa waktu updated_at: jika lebih dari 75 detik tidak ada heartbeat saat is_live true,
+          // anggap sesi telah selesai agar tidak nyangkut.
           if (sessionMap['is_live'] == true && sessionMap['updated_at'] != null) {
             try {
               final rawStr = sessionMap['updated_at'].toString().trim();
@@ -800,7 +731,7 @@ class SupabaseService {
               if (lastUpdated != null) {
                 final nowUtc = DateTime.now().toUtc();
                 final diffSeconds = nowUtc.difference(lastUpdated).inSeconds;
-                if (diffSeconds > 43200) { // 12 jam
+                if (diffSeconds > 75) {
                   sessionMap['is_live'] = false;
                   sessionMap['active_student_count'] = 0;
                   sessionMap['active_student_name'] = '';
@@ -812,11 +743,6 @@ class SupabaseService {
           _inMemorySessionCache[orgId] = sessionMap;
           return sessionMap;
         } else {
-          // Jika query DB kosong tapi in-memory cache / realtime channel sedang live,
-          // pertahankan status live agar tombol tidak flicker offline.
-          if (_inMemorySessionCache.containsKey(orgId) && _inMemorySessionCache[orgId]?['is_live'] == true) {
-            return _inMemorySessionCache[orgId];
-          }
           final emptySession = <String, dynamic>{
             'is_live': false,
             'active_student_count': 0,
@@ -866,7 +792,6 @@ class SupabaseService {
     void Function(Map<String, dynamic> data)? onAnnotationSync,
     void Function(Map<String, dynamic> data)? onWhiteboardSync,
     void Function(Map<String, dynamic> data)? onMushafScrollSync,
-    void Function(Map<String, dynamic> data)? onPdfSync,
   }) {
     if (orgId.isEmpty) return null;
 
@@ -893,9 +818,6 @@ class SupabaseService {
           case 'whiteboard_sync':
             onWhiteboardSync?.call(data);
             break;
-          case 'pdf_sync':
-            onPdfSync?.call(data);
-            break;
           case 'mushaf_scroll':
             onMushafScrollSync?.call(data);
             break;
@@ -907,9 +829,7 @@ class SupabaseService {
       }
 
       // Fallback for events without explicit _event tag
-      if (data.containsKey('canvas_mode') && data['canvas_mode'] == 'pdf') {
-        onPdfSync?.call(data);
-      } else if (data.containsKey('is_live')) {
+      if (data.containsKey('is_live')) {
         onSessionUpdate(data);
       } else if (data.containsKey('is_whiteboard')) {
         onWhiteboardSync?.call(data);
@@ -1010,34 +930,5 @@ class SupabaseService {
       'org_type': local['orgType'] ?? 'lembaga',
       'is_active': true,
     };
-  }
-
-  /// Request LiveKit Access Token dari backend / Supabase RPC secara aman
-  static Future<String?> fetchLivekitToken({
-    required String roomName,
-    required String participantIdentity,
-    required String participantName,
-    String? orgId,
-  }) async {
-    if (_isInitialized && _client != null) {
-      try {
-        final res = await _client!.rpc('get_livekit_token_rpc', params: {
-          'p_room_name': roomName,
-          'p_identity': participantIdentity,
-          'p_name': participantName,
-          if (orgId != null && orgId.isNotEmpty) 'p_org_id': orgId,
-        });
-
-        if (res != null) {
-          if (res is String && res.isNotEmpty) return res;
-          if (res is Map && res['token'] != null) {
-            return res['token'].toString();
-          }
-        }
-      } catch (e) {
-        debugPrint('[Wasl Supabase] get_livekit_token_rpc warning: $e');
-      }
-    }
-    return null;
   }
 }

@@ -346,14 +346,9 @@ CREATE POLICY "Admin All Organizations" ON public.organizations FOR ALL USING (t
 DROP POLICY IF EXISTS "Admin All Organization Codes" ON public.organization_codes;
 CREATE POLICY "Admin All Organization Codes" ON public.organization_codes FOR ALL USING (true) WITH CHECK (true);
 
--- ==============================================================================
--- 9. SUPABASE STORAGE: BUCKET TALAQQI_PDFS & POLICIES
--- ==============================================================================
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('talaqqi_pdfs', 'talaqqi_pdfs', true)
-ON CONFLICT (id) DO NOTHING;
+DROP POLICY IF EXISTS "Admin All Teacher Devices" ON public.teacher_devices;
+CREATE POLICY "Admin All Teacher Devices" ON public.teacher_devices FOR ALL USING (true) WITH CHECK (true);
 
-DROP POLICY IF EXISTS "Public Access Talaqqi PDFs" ON storage.objects;
-CREATE POLICY "Public Access Talaqqi PDFs" ON storage.objects
-FOR ALL USING (bucket_id = 'talaqqi_pdfs') WITH CHECK (bucket_id = 'talaqqi_pdfs');
+DROP POLICY IF EXISTS "Admin All Activation Logs" ON public.activation_logs;
+CREATE POLICY "Admin All Activation Logs" ON public.activation_logs FOR ALL USING (true) WITH CHECK (true);
 

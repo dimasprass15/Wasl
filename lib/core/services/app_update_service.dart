@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ui';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -108,14 +109,21 @@ class AppUpdateService {
       final cachedVersion = prefs.getString(_keyCachedVersion);
 
       if (cachedVersion == null) {
-        // Pembukaan pertama kali: simpan baseline versi secara diam-diam tanpa memunculkan popup
+        // Pembukaan pertama kali atau setelah pembersihan cache: tampilkan info build saat ini
         final now = DateTime.now();
         await prefs.setString(_keyCachedVersion, versionIdentifier);
-        await prefs.setBool(_keyPendingNotice, false);
+        await prefs.setBool(_keyPendingNotice, true);
         await prefs.setString(_keyLastUpdateTime, now.toIso8601String());
         await prefs.setString(_keyLastUpdateVersion, versionIdentifier);
 
-        return null;
+        return AppUpdateInfo(
+          version: currentVersion,
+          buildNumber: buildNumber,
+          updateTime: now,
+          dayName: formatIndoDay(now),
+          formattedDate: formatIndoDate(now),
+          formattedTime: formatIndoTime(now),
+        );
       }
 
       // Deteksi jika versi berbeda (Aplikasi baru saja diperbarui ke build baru)
@@ -250,7 +258,7 @@ class _AppUpdateDialog extends StatelessWidget {
                     ),
                     child: const Center(
                       child: Icon(
-                        Icons.auto_awesome_rounded,
+                        CupertinoIcons.sparkles,
                         color: Colors.white,
                         size: 32,
                       ),
@@ -297,7 +305,7 @@ class _AppUpdateDialog extends StatelessWidget {
                     child: Column(
                       children: [
                         _buildInfoRow(
-                          icon: Icons.calendar_month_rounded,
+                          icon: CupertinoIcons.calendar,
                           iconColor: const Color(0xFF38BDF8),
                           label: 'Hari Pembaruan',
                           value: info.dayName,
@@ -307,7 +315,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.event_note_rounded,
+                          icon: CupertinoIcons.calendar_today,
                           iconColor: AppColors.brandGold,
                           label: 'Tanggal',
                           value: info.formattedDate,
@@ -317,7 +325,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.schedule_rounded,
+                          icon: CupertinoIcons.clock_fill,
                           iconColor: const Color(0xFF34D399),
                           label: 'Pukul / Jam',
                           value: info.formattedTime,
@@ -327,7 +335,7 @@ class _AppUpdateDialog extends StatelessWidget {
                           child: Divider(color: Colors.white10, height: 1),
                         ),
                         _buildInfoRow(
-                          icon: Icons.verified_rounded,
+                          icon: CupertinoIcons.checkmark_seal_fill,
                           iconColor: const Color(0xFFA78BFA),
                           label: 'Versi Rilis',
                           value: 'v${info.version} (Build ${info.buildNumber})',
@@ -342,8 +350,8 @@ class _AppUpdateDialog extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       const Icon(
-                        Icons.check_circle_rounded,
-                        size: 16,
+                        CupertinoIcons.checkmark_alt_circle_fill,
+                        size: 15,
                         color: Color(0xFF10B981),
                       ),
                       const SizedBox(width: 6),

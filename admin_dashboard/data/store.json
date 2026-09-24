@@ -1,6 +1,19 @@
 {
   "servers": [
     {
+      "id": "1a200893-70a9-45ec-8a3a-749d70916d21",
+      "name": "VPS Cluster - Singapore 1  (For Trial)",
+      "livekit_url": "wss://waslapp-q3ms9266.livekit.cloud",
+      "livekit_api_key": "API3VTypiDxqVns",
+      "livekit_api_secret": "yb4OICnsft1kYuV0N6ObUS49ffysY3U0fiLsb7KXKQIB",
+      "is_primary": true,
+      "priority": 1,
+      "status": "online",
+      "max_capacity": 1,
+      "created_at": "2026-09-16T04:15:24.811023+00:00",
+      "updated_at": "2026-09-16T04:15:24.811023+00:00"
+    },
+    {
       "id": "ad310207-ed16-48c4-8d57-0e2101814387",
       "name": "VPS Cluster 2",
       "livekit_url": "wss://server2-ustadzhabibi-6gc82hgm.livekit.cloud",
@@ -25,31 +38,9 @@
       "max_capacity": 1,
       "created_at": "2026-09-20T04:07:59.80797+00:00",
       "updated_at": "2026-09-20T04:07:59.80797+00:00"
-    },
-    {
-      "id": "1a200893-70a9-45ec-8a3a-749d70916d21",
-      "name": "VPS Cluster - Singapore 1  (For Trial)",
-      "livekit_url": "wss://waslapp-q3ms9266.livekit.cloud",
-      "livekit_api_key": "API3VTypiDxqVns",
-      "livekit_api_secret": "yb4OICnsft1kYuV0N6ObUS49ffysY3U0fiLsb7KXKQIB",
-      "is_primary": true,
-      "priority": 1,
-      "status": "online",
-      "max_capacity": 1,
-      "created_at": "2026-09-16T04:15:24.811023+00:00",
-      "updated_at": "2026-09-16T04:15:24.811023+00:00"
     }
   ],
   "batches": [
-    {
-      "id": "b0428e2c-645e-401a-a1c2-9d352a6f8ff5",
-      "batch_name": "Wasl 3 - Personal Trial",
-      "package_type": "trial_3_days",
-      "primary_server_id": "1a200893-70a9-45ec-8a3a-749d70916d21",
-      "max_slots": 1,
-      "is_open": true,
-      "created_at": "2026-09-21T12:41:35.67762+00:00"
-    },
     {
       "id": "dc74fb3b-07eb-4cb9-b583-6591586c29ac",
       "batch_name": "Wasl 2 - Personal Trial",
@@ -80,40 +71,6 @@
   ],
   "organizations": [
     {
-      "id": "7d15fa5a-e488-42e7-b15b-1ec3f6ca273b",
-      "batch_id": "b0428e2c-645e-401a-a1c2-9d352a6f8ff5",
-      "name": "Tahseena",
-      "org_type": "personal",
-      "package_type": "trial_3_days",
-      "pic_name": "Adimas",
-      "pic_phone": "-",
-      "max_teachers": 1,
-      "expired_at": "2026-10-22T16:14:22.796+00:00",
-      "is_active": true,
-      "created_at": "2026-09-22T16:14:35.173299+00:00",
-      "updated_at": "2026-09-22T16:14:35.173299+00:00",
-      "teacher_code": "GURU-TAHS-SDKV2W",
-      "student_code": "SANTRI-TAHS-U3537T",
-      "bound_teachers_count": 1
-    },
-    {
-      "id": "ccc6ae2f-9804-4ab0-a6df-11366afddf0e",
-      "batch_id": "b0428e2c-645e-401a-a1c2-9d352a6f8ff5",
-      "name": "Abu Salahuddin",
-      "org_type": "personal",
-      "package_type": "trial_3_days",
-      "pic_name": "Dimdim",
-      "pic_phone": "-",
-      "max_teachers": 1,
-      "expired_at": "2026-09-24T12:41:52.176+00:00",
-      "is_active": true,
-      "created_at": "2026-09-21T12:42:02.310178+00:00",
-      "updated_at": "2026-09-21T12:42:02.310178+00:00",
-      "teacher_code": "GURU-AS-HM74B4",
-      "student_code": "SANTRI-AS-4YV4D2",
-      "bound_teachers_count": 1
-    },
-    {
       "id": "7bea3ede-5b98-4df4-85e4-db62e7322c9a",
       "batch_id": "dc74fb3b-07eb-4cb9-b583-6591586c29ac",
       "name": "RuangQuran",
@@ -128,7 +85,7 @@
       "updated_at": "2026-09-20T04:08:33.548501+00:00",
       "teacher_code": "GURU-RUAN-GUQR2H",
       "student_code": "SANTRI-RUAN-798LJX",
-      "bound_teachers_count": 1
+      "bound_teachers_count": 0
     },
     {
       "id": "114e7daf-5a30-4fff-b2ec-5e01eb359d89",
@@ -146,32 +103,33 @@
       "teacher_code": "GURU-UH-6ZV5MP",
       "student_code": "SANTRI-UH-QZ7893",
       "bound_teachers_count": 1
+    },
+    {
+      "id": "75a56524-9a39-460f-97a1-355f62d0ff96",
+      "batch_id": "3804a1e2-e16a-4dc8-b5e2-d38bbbc13955",
+      "name": "Tahseena",
+      "org_type": "personal",
+      "package_type": "trial_3_days",
+      "pic_name": "Adimas",
+      "pic_phone": "6285797241470",
+      "max_teachers": 1,
+      "expired_at": "2026-09-22T15:50:28.081+00:00",
+      "is_active": true,
+      "created_at": "2026-09-19T15:50:36.952352+00:00",
+      "updated_at": "2026-09-19T15:50:36.952352+00:00",
+      "teacher_code": "GURU-TAHS-7CPGCZ",
+      "student_code": "SANTRI-TAHS-3A897Y",
+      "bound_teachers_count": 1
     }
   ],
   "devices": [
     {
-      "id": "dbfe8498-2e2e-424f-8ec2-00ba4a4c863e",
-      "org_id": "ccc6ae2f-9804-4ab0-a6df-11366afddf0e",
-      "device_id": "WEB-40538560a4df4ff5",
+      "id": "3bd2aaed-bf76-4bc8-a7bd-502ed1ce3783",
+      "org_id": "75a56524-9a39-460f-97a1-355f62d0ff96",
+      "device_id": "WEB-3f928bfc7fcc4d72",
       "is_active": true,
-      "bound_at": "2026-09-23T03:23:44.585755+00:00",
-      "org_name": "Abu Salahuddin"
-    },
-    {
-      "id": "63f7a297-e74b-4b26-9aef-abf5c9ef0963",
-      "org_id": "7d15fa5a-e488-42e7-b15b-1ec3f6ca273b",
-      "device_id": "WEB-03b8bed622b646bf",
-      "is_active": true,
-      "bound_at": "2026-09-22T16:14:56.988473+00:00",
+      "bound_at": "2026-09-21T08:16:49.328431+00:00",
       "org_name": "Tahseena"
-    },
-    {
-      "id": "1fad4731-7893-4bea-92e9-a246f9eac8b2",
-      "org_id": "7bea3ede-5b98-4df4-85e4-db62e7322c9a",
-      "device_id": "WEB-b40589b52b02448c",
-      "is_active": true,
-      "bound_at": "2026-09-22T06:36:55.853104+00:00",
-      "org_name": "RuangQuran"
     },
     {
       "id": "b6147a97-1640-43ed-90cb-b27a0c768fb1",
