@@ -38,7 +38,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   String _activeRoomName = '';
   int _activeStudentCount = 0;
   String _activeStudentName = '';
-  int _lastSessionUpdatedAtMs = 0;
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
   Timer? _pollTimer;
 
@@ -102,16 +101,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-
-    final updatedStr = (data['updated_at'] ?? '').toString();
-    final updatedMs = updatedStr.isNotEmpty ? (DateTime.tryParse(updatedStr)?.millisecondsSinceEpoch ?? 0) : 0;
-    if (updatedMs > 0) {
-      if (updatedMs < _lastSessionUpdatedAtMs) {
-        // Abaikan data stale dari query polling lambat yang tiba setelah event realtime baru
-        return;
-      }
-      _lastSessionUpdatedAtMs = updatedMs;
-    }
 
     final hasExplicitLive = data.containsKey('is_live');
     final isLive = hasExplicitLive ? _isSessionPayloadFresh(data) : _isTeacherLive;
@@ -562,6 +551,15 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
       return;
     }
 
+    String effectiveRoom = _activeRoomName;
+    if (effectiveRoom.isEmpty || effectiveRoom.endsWith('_closed')) {
+      final active = await SupabaseService.fetchActiveSession(_orgId);
+      if (active != null && active['room_name'] != null && !active['room_name'].toString().endsWith('_closed')) {
+        effectiveRoom = active['room_name'].toString();
+      }
+    }
+
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => TalaqqiScreenRouter(
@@ -571,7 +569,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           orgId: _orgId,
           isGuru: false,
           classType: _activeClassType,
-          roomName: _activeRoomName,
+          roomName: effectiveRoom,
         ),
       ),
     );

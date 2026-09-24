@@ -277,7 +277,7 @@ class SupabaseService {
             : santriList.length;
         final String activeName = (isPrivate && santriList.isNotEmpty)
             ? (santriList.last['santri_name'] ?? _inMemorySessionCache[orgId]?['active_student_name'] ?? '').toString()
-            : (isPrivate ? '' : '');
+            : '';
 
         final roomName = ustadzPayload['room_name'] ?? 'halaqoh_${orgId}_active';
         final sessionData = {
@@ -293,23 +293,6 @@ class SupabaseService {
         };
         _inMemorySessionCache[orgId] = sessionData;
         _emitRealtimeEvent(orgId, 'session_update', sessionData);
-      } else {
-        // Tidak ada ustadz di presence channel
-        final cached = _inMemorySessionCache[orgId];
-        if (cached != null && cached['is_live'] == true) {
-          final sessionData = {
-            'is_live': false,
-            'session_id': '',
-            'room_name': 'halaqoh_${orgId}_closed',
-            'active_student_count': 0,
-            'active_student_name': '',
-            'class_type': cached['class_type'] ?? 'private',
-            'halaqoh_title': cached['halaqoh_title'] ?? 'Kelas Private',
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          };
-          _inMemorySessionCache[orgId] = sessionData;
-          _emitRealtimeEvent(orgId, 'session_update', sessionData);
-        }
       }
     } catch (e) {
       debugPrint('[Wasl] _evaluatePresenceState error: $e');
