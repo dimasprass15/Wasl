@@ -314,12 +314,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _teacherWatchdogTimer?.cancel();
     if (widget.isGuru) {
       if (_isEndingSessionForAll) {
+        SupabaseService.untrackTeacherPresence(_effectiveOrgId);
         _broadcastLivekitData({
           '_event': 'session_ended',
           'is_live': false,
         });
       }
     } else {
+      SupabaseService.untrackStudentPresence(_effectiveOrgId);
       _broadcastLivekitData({
         '_event': 'student_interaction',
         'action': 'leave',
@@ -885,6 +887,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
         activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
+      );
+
+      // Daftarkan status Live Guru di Presence WebSocket secara instan
+      await SupabaseService.trackTeacherPresence(
+        orgId: _effectiveOrgId,
+        teacherName: widget.guruName,
+        classType: _effectiveClassType,
+        halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
       );
 
       if (_canvasMode == TalaqqiCanvasMode.pdf && _activePdf != null) {
@@ -2277,6 +2287,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           isOccupied: true,
           studentName: widget.santriName,
         );
+
+        // Daftarkan presence Santri di WebSocket agar murid lain langsung tahu ruang terisi (<20ms)
+        SupabaseService.trackStudentPresence(
+          orgId: effectiveOrgId,
+          studentName: widget.santriName,
+        );
       }
 
       _livekitRoom = room;
@@ -3542,7 +3558,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _timer?.cancel();
     _timer = null;
 
-    // 3. Rilis status kunci ruang private
+    // 3. Rilis status kunci ruang private & presence
+    SupabaseService.untrackStudentPresence(_effectiveOrgId);
     if (widget.classType == 'private') {
       unawaited(
         SupabaseService.updateSessionOccupied(
@@ -3671,7 +3688,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                       _heartbeatTimer?.cancel();
                       _heartbeatTimer = null;
 
-                      // 1. Broadcast session_ended ke seluruh santri di LiveKit room secara instan
+                      // 1. Untrack presence & Broadcast session_ended ke seluruh santri secara instan (<20ms)
+                      SupabaseService.untrackTeacherPresence(_effectiveOrgId);
                       _broadcastLivekitData({
                         '_event': 'session_ended',
                         'is_live': false,

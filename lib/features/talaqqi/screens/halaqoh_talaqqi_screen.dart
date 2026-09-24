@@ -314,12 +314,14 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     _teacherWatchdogTimer?.cancel();
     if (widget.isGuru) {
       if (_isEndingSessionForAll) {
+        SupabaseService.untrackTeacherPresence(_effectiveOrgId);
         _broadcastLivekitData({
           '_event': 'session_ended',
           'is_live': false,
         });
       }
     } else {
+      SupabaseService.untrackStudentPresence(_effectiveOrgId);
       _broadcastLivekitData({
         '_event': 'student_interaction',
         'action': 'leave',
@@ -885,6 +887,14 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
         activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
+      );
+
+      // Daftarkan status Live Guru di Presence WebSocket secara instan
+      await SupabaseService.trackTeacherPresence(
+        orgId: _effectiveOrgId,
+        teacherName: widget.guruName,
+        classType: _effectiveClassType,
+        halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
       );
 
       if (_canvasMode == TalaqqiCanvasMode.pdf && _activePdf != null) {
@@ -3542,6 +3552,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     _timer?.cancel();
     _timer = null;
 
+    SupabaseService.untrackStudentPresence(_effectiveOrgId);
+
     // 3. Langsung tutup layar Halaqoh dan kembali ke Beranda Santri
     if (mounted) {
       Navigator.of(context).pop();
@@ -3660,7 +3672,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                       _heartbeatTimer?.cancel();
                       _heartbeatTimer = null;
 
-                      // 1. Broadcast session_ended ke seluruh santri di LiveKit room secara instan
+                      // 1. Untrack presence & Broadcast session_ended ke seluruh santri secara instan (<20ms)
+                      SupabaseService.untrackTeacherPresence(_effectiveOrgId);
                       _broadcastLivekitData({
                         '_event': 'session_ended',
                         'is_live': false,

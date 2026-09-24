@@ -251,6 +251,64 @@ class SupabaseService {
     _getEventController(orgId).add(eventMap);
   }
 
+  static void _evaluatePresenceState(String orgId, RealtimeChannel ch) {
+    try {
+      final endedAt = _lastSessionEndedAt[orgId];
+      if (endedAt != null && DateTime.now().difference(endedAt).inSeconds < 8) {
+        return; // Sesi baru saja diakhiri secara instan, jangan restore status dari presence lama
+      }
+
+      final state = ch.presenceState();
+      Map<String, dynamic>? ustadzPayload;
+      final santriList = <Map<String, dynamic>>[];
+
+      for (final singlePresence in state) {
+        for (final presence in singlePresence.presences) {
+          final payload = Map<String, dynamic>.from(presence.payload);
+          final role = (payload['role'] ?? '').toString().toLowerCase();
+          if (role == 'ustadz' || payload['is_live'] == true) {
+            ustadzPayload = payload;
+          } else if (role == 'santri') {
+            santriList.add(payload);
+          }
+        }
+      }
+
+      if (ustadzPayload != null) {
+        final classType = (ustadzPayload['class_type'] ?? 'private').toString().toLowerCase();
+        final isPrivate = classType != 'halaqoh' && classType != 'group';
+        final sessionData = {
+          'is_live': true,
+          'teacher_name': ustadzPayload['teacher_name'] ?? 'Ustadz Pengampu',
+          'class_type': classType,
+          'halaqoh_title': ustadzPayload['halaqoh_title'] ?? (isPrivate ? 'Kelas Private' : 'Kelas Halaqoh'),
+          'active_student_count': isPrivate ? (santriList.isNotEmpty ? 1 : 0) : santriList.length,
+          'active_student_name': isPrivate && santriList.isNotEmpty ? (santriList.first['santri_name'] ?? 'Santri') : '',
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        };
+        _inMemorySessionCache[orgId] = sessionData;
+        _emitRealtimeEvent(orgId, 'session_update', sessionData);
+      } else {
+        // Tidak ada ustadz di presence channel
+        final cached = _inMemorySessionCache[orgId];
+        if (cached != null && cached['is_live'] == true) {
+          final sessionData = {
+            'is_live': false,
+            'active_student_count': 0,
+            'active_student_name': '',
+            'class_type': cached['class_type'] ?? 'private',
+            'halaqoh_title': cached['halaqoh_title'] ?? 'Kelas Private',
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          };
+          _inMemorySessionCache[orgId] = sessionData;
+          _emitRealtimeEvent(orgId, 'session_update', sessionData);
+        }
+      }
+    } catch (e) {
+      debugPrint('[Wasl] _evaluatePresenceState error: $e');
+    }
+  }
+
   static Future<RealtimeChannel?> _ensureChannel(String orgId) async {
     if (orgId.isEmpty) return null;
     if (_activeChannels.containsKey(orgId)) {
@@ -336,24 +394,13 @@ class SupabaseService {
           },
         )
         .onPresenceSync((_) {
-          try {
-            final endedAt = _lastSessionEndedAt[orgId];
-            if (endedAt != null && DateTime.now().difference(endedAt).inSeconds < 10) {
-              return;
-            }
-            final state = ch.presenceState();
-            for (final p in state) {
-              for (final presence in p.presences) {
-                final map = Map<String, dynamic>.from(presence.payload);
-                if (map['is_live'] == true) {
-                  _emitRealtimeEvent(orgId, 'session_update', map);
-                  return;
-                }
-              }
-            }
-          } catch (e) {
-            debugPrint('[Wasl] onPresenceSync error: $e');
-          }
+          _evaluatePresenceState(orgId, ch);
+        })
+        .onPresenceJoin((_) {
+          _evaluatePresenceState(orgId, ch);
+        })
+        .onPresenceLeave((_) {
+          _evaluatePresenceState(orgId, ch);
         });
 
       final completer = Completer<void>();
@@ -547,6 +594,75 @@ class SupabaseService {
         }
       }());
     }
+  }
+
+  /// Daftarkan kehadiran Guru di Presence WebSocket channel
+  static Future<void> trackTeacherPresence({
+    required String orgId,
+    required String teacherName,
+    required String classType,
+    String? halaqohTitle,
+  }) async {
+    if (orgId.isEmpty) return;
+    try {
+      final ch = await _ensureChannel(orgId);
+      if (ch != null) {
+        await ch.track({
+          'role': 'ustadz',
+          'teacher_name': teacherName,
+          'class_type': classType,
+          'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
+          'is_live': true,
+          'joined_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+    } catch (e) {
+      debugPrint('[Wasl] trackTeacherPresence error: $e');
+    }
+  }
+
+  /// Hapus kehadiran Guru dari Presence WebSocket channel
+  static Future<void> untrackTeacherPresence(String orgId) async {
+    if (orgId.isEmpty) return;
+    try {
+      final ch = _activeChannels[orgId];
+      if (ch != null) {
+        await ch.untrack();
+      }
+    } catch (_) {}
+  }
+
+  /// Daftarkan kehadiran Santri di Presence WebSocket channel saat masuk ruang kelas
+  static Future<void> trackStudentPresence({
+    required String orgId,
+    required String studentName,
+    String classType = 'private',
+  }) async {
+    if (orgId.isEmpty) return;
+    try {
+      final ch = await _ensureChannel(orgId);
+      if (ch != null) {
+        await ch.track({
+          'role': 'santri',
+          'santri_name': studentName,
+          'class_type': classType,
+          'joined_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+    } catch (e) {
+      debugPrint('[Wasl] trackStudentPresence error: $e');
+    }
+  }
+
+  /// Hapus kehadiran Santri dari Presence WebSocket channel saat keluar ruang kelas
+  static Future<void> untrackStudentPresence(String orgId) async {
+    if (orgId.isEmpty) return;
+    try {
+      final ch = _activeChannels[orgId];
+      if (ch != null) {
+        await ch.untrack();
+      }
+    } catch (_) {}
   }
 
   /// Guru mengupdate status spotlight santri aktif di kelas halaqoh
@@ -899,7 +1015,11 @@ class SupabaseService {
   }) {
     if (orgId.isEmpty) return null;
 
-    _ensureChannel(orgId);
+    _ensureChannel(orgId).then((ch) {
+      if (ch != null) {
+        _evaluatePresenceState(orgId, ch);
+      }
+    });
 
     return _getEventController(orgId).stream.listen((eventMap) {
       final eventType = eventMap['_event'] as String?;

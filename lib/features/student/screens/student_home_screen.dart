@@ -38,7 +38,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _activeStudentCount = 0;
   String _activeStudentName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
-  Timer? _fallbackPollTimer;
 
   @override
   void initState() {
@@ -55,7 +54,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   @override
   void dispose() {
     _sessionSub?.cancel();
-    _fallbackPollTimer?.cancel();
     AppUpdateService.stopPeriodicUpdateCheck();
     super.dispose();
   }
@@ -156,7 +154,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _applySessionData(activeSession);
       }
 
-      // Berlangganan Real-Time ke sesi Ustadz dengan Kode / Organisasi yang sama
+      // Berlangganan Real-Time ke sesi Ustadz via WebSocket Presence & Broadcast
       _sessionSub?.cancel();
       _sessionSub = SupabaseService.subscribeToTalaqqiSession(
         orgId: effectiveOrgId,
@@ -165,16 +163,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         },
         onMushafSync: (_) {},
       );
-
-      // Fast-sync periodic polling (jaring pengaman jika WebSocket sempat delay / reconnecting di latar belakang)
-      _fallbackPollTimer?.cancel();
-      _fallbackPollTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
-        if (!mounted || effectiveOrgId.isEmpty) return;
-        final latest = await SupabaseService.fetchActiveSession(effectiveOrgId);
-        if (latest != null && mounted) {
-          _applySessionData(latest);
-        }
-      });
     }
   }
 
