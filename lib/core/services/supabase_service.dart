@@ -271,6 +271,12 @@ class SupabaseService {
         final classType = (ustadzPayload['class_type'] ?? 'private').toString().toLowerCase();
         final isPrivate = classType != 'halaqoh' && classType != 'group';
         final sessionId = ustadzPayload['session_id'] ?? '';
+        final int activeCount = ustadzPayload['active_student_count'] is num
+            ? (ustadzPayload['active_student_count'] as num).toInt()
+            : (isPrivate ? (santriList.isNotEmpty ? 1 : 0) : santriList.length);
+        final String activeName = (ustadzPayload['active_student_name'] ?? '').toString().isNotEmpty
+            ? ustadzPayload['active_student_name'].toString()
+            : (isPrivate && santriList.isNotEmpty ? (santriList.first['santri_name'] ?? 'Santri') : '');
         final sessionData = {
           'is_live': true,
           'session_id': sessionId,
@@ -278,8 +284,8 @@ class SupabaseService {
           'teacher_name': ustadzPayload['teacher_name'] ?? 'Ustadz Pengampu',
           'class_type': classType,
           'halaqoh_title': ustadzPayload['halaqoh_title'] ?? (isPrivate ? 'Kelas Private' : 'Kelas Halaqoh'),
-          'active_student_count': isPrivate ? (santriList.isNotEmpty ? 1 : 0) : santriList.length,
-          'active_student_name': isPrivate && santriList.isNotEmpty ? (santriList.first['santri_name'] ?? 'Santri') : '',
+          'active_student_count': activeCount,
+          'active_student_name': activeName,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         };
         _inMemorySessionCache[orgId] = sessionData;
@@ -474,10 +480,10 @@ class SupabaseService {
       if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
       if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
       if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
-      if (!isLive) 'active_student_count': 0 else if (activeStudentCount != null) 'active_student_count': activeStudentCount,
-      if (!isLive) 'active_student_name': '' else if (activeStudentName != null) 'active_student_name': activeStudentName,
-      if (spotlightedStudentId != null) 'spotlighted_student_id': spotlightedStudentId,
-      if (spotlightedStudentName != null) 'spotlighted_student_name': spotlightedStudentName,
+      'active_student_count': isLive ? (activeStudentCount ?? 0) : 0,
+      'active_student_name': isLive ? (activeStudentName ?? '') : '',
+      'spotlighted_student_id': isLive ? (spotlightedStudentId ?? '') : '',
+      'spotlighted_student_name': isLive ? (spotlightedStudentName ?? '') : '',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
 
