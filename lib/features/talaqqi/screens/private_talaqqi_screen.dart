@@ -1124,8 +1124,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               });
             }
 
-            if (data['is_live'] == false && !hasGuruInLivekit && !_isEndingSessionForAll) {
-              _handleSessionEndedByTeacher();
+            if (data['is_live'] == false && !_isEndingSessionForAll && !widget.isGuru) {
+              _handleSessionEndedByTeacher(force: true);
             }
           }
         },
@@ -3723,7 +3723,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                       _heartbeatTimer?.cancel();
                       _heartbeatTimer = null;
 
-                      // 1. Untrack presence & Broadcast session_ended ke seluruh santri secara instan (<20ms)
+                      // 1. Tandai sesi lokal mati & broadcast session_ended ke seluruh santri secara instan (<20ms)
+                      SupabaseService.markSessionLocallyEnded(_effectiveOrgId, classType: widget.classType);
                       SupabaseService.untrackTeacherPresence(_effectiveOrgId);
                       _broadcastLivekitData({
                         '_event': 'session_ended',

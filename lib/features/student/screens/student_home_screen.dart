@@ -157,9 +157,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     final orgData = await SupabaseService.fetchOrganizationDetails();
     final effectiveOrgId = session['orgId'] ?? orgData['id'] ?? '';
 
-    // Bersihkan cache sesi lama sebelum fetch agar tidak ada data stale
-    SupabaseService.clearSessionCache(effectiveOrgId);
-
     final activeSession = await SupabaseService.fetchActiveSession(effectiveOrgId);
 
     if (mounted) {

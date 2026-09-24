@@ -228,6 +228,26 @@ class SupabaseService {
     }
   }
 
+  /// Menandai sesi lokal sebagai berakhir secara instan dan membroadcast ke subscriber lokal
+  static void markSessionLocallyEnded(String orgId, {String classType = 'private'}) {
+    if (orgId.isEmpty) return;
+    final cType = classType.toLowerCase() == 'halaqoh' ? 'halaqoh' : 'private';
+    final closedPayload = <String, dynamic>{
+      'org_id': orgId,
+      'is_live': false,
+      'room_name': '${cType}_${orgId}_closed',
+      'class_type': cType,
+      'halaqoh_title': cType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
+      'active_student_count': 0,
+      'active_student_name': '',
+      'spotlighted_student_id': '',
+      'spotlighted_student_name': '',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    _inMemorySessionCache[orgId] = closedPayload;
+    _emitRealtimeEvent(orgId, 'session_update', closedPayload);
+  }
+
   static StreamController<Map<String, dynamic>> _getEventController(String orgId) {
     if (!_sessionStreamControllers.containsKey(orgId) || _sessionStreamControllers[orgId]!.isClosed) {
       _sessionStreamControllers[orgId] = StreamController<Map<String, dynamic>>.broadcast();
@@ -247,56 +267,6 @@ class SupabaseService {
       };
     }
     _getEventController(orgId).add(eventMap);
-  }
-
-  static void _evaluatePresenceState(String orgId, RealtimeChannel ch) {
-    try {
-      final state = ch.presenceState();
-      Map<String, dynamic>? ustadzPayload;
-      final santriList = <Map<String, dynamic>>[];
-
-      for (final singlePresence in state) {
-        for (final presence in singlePresence.presences) {
-          final payload = Map<String, dynamic>.from(presence.payload);
-          final role = (payload['role'] ?? '').toString().toLowerCase();
-          if (role == 'ustadz' || payload['is_live'] == true) {
-            ustadzPayload = payload;
-          } else if (role == 'santri') {
-            santriList.add(payload);
-          }
-        }
-      }
-
-      if (ustadzPayload != null && ustadzPayload['is_live'] == true) {
-        final classType = (ustadzPayload['class_type'] ?? 'private').toString().toLowerCase();
-        final isPrivate = classType != 'halaqoh' && classType != 'group';
-        final sessionId = ustadzPayload['session_id'] ?? '';
-        
-        final int activeCount = isPrivate
-            ? (santriList.isNotEmpty ? 1 : 0)
-            : santriList.length;
-        final String activeName = (isPrivate && santriList.isNotEmpty)
-            ? (santriList.last['santri_name'] ?? _inMemorySessionCache[orgId]?['active_student_name'] ?? '').toString()
-            : '';
-
-        final roomName = ustadzPayload['room_name'] ?? 'halaqoh_${orgId}_active';
-        final sessionData = {
-          'is_live': true,
-          'session_id': sessionId,
-          'room_name': roomName,
-          'teacher_name': ustadzPayload['teacher_name'] ?? 'Ustadz Pengampu',
-          'class_type': classType,
-          'halaqoh_title': ustadzPayload['halaqoh_title'] ?? (isPrivate ? 'Kelas Private' : 'Kelas Halaqoh'),
-          'active_student_count': activeCount,
-          'active_student_name': activeName,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        };
-        _inMemorySessionCache[orgId] = sessionData;
-        _emitRealtimeEvent(orgId, 'session_update', sessionData);
-      }
-    } catch (e) {
-      debugPrint('[Wasl] _evaluatePresenceState error: $e');
-    }
   }
 
   static Future<RealtimeChannel?> _ensureChannel(String orgId) async {
@@ -322,13 +292,24 @@ class SupabaseService {
           final isClosed = roomName.endsWith('_closed');
           final isLive = (data['is_live'] == true) && !isClosed;
           data['is_live'] = isLive;
+          final cType = (data['class_type'] ?? 'private').toString().toLowerCase() == 'halaqoh' ? 'halaqoh' : 'private';
           if (!isLive) {
-            if (_inMemorySessionCache.containsKey(orgId)) {
-              _inMemorySessionCache[orgId]!['is_live'] = false;
-              _inMemorySessionCache[orgId]!['active_student_count'] = 0;
-              _inMemorySessionCache[orgId]!['active_student_name'] = '';
-              _inMemorySessionCache[orgId]!['room_name'] = 'halaqoh_${orgId}_closed';
-            }
+            data['active_student_count'] = 0;
+            data['active_student_name'] = '';
+            data['room_name'] = '${cType}_${orgId}_closed';
+            _inMemorySessionCache[orgId] = {
+              ...(_inMemorySessionCache[orgId] ?? {}),
+              ...data,
+              'is_live': false,
+              'active_student_count': 0,
+              'active_student_name': '',
+              'room_name': '${cType}_${orgId}_closed',
+            };
+          } else {
+            _inMemorySessionCache[orgId] = {
+              ...(_inMemorySessionCache[orgId] ?? {}),
+              ...data,
+            };
           }
           _emitRealtimeEvent(orgId, 'session_update', data);
         })
@@ -373,27 +354,29 @@ class SupabaseService {
               final isClosed = roomName.endsWith('_closed');
               final isLive = (data['is_live'] == true) && !isClosed;
               data['is_live'] = isLive;
+              final cType = (data['class_type'] ?? 'private').toString().toLowerCase() == 'halaqoh' ? 'halaqoh' : 'private';
               if (!isLive) {
-                if (_inMemorySessionCache.containsKey(orgId)) {
-                  _inMemorySessionCache[orgId]!['is_live'] = false;
-                  _inMemorySessionCache[orgId]!['active_student_count'] = 0;
-                  _inMemorySessionCache[orgId]!['active_student_name'] = '';
-                  _inMemorySessionCache[orgId]!['room_name'] = 'halaqoh_${orgId}_closed';
-                }
+                data['active_student_count'] = 0;
+                data['active_student_name'] = '';
+                data['room_name'] = '${cType}_${orgId}_closed';
+                _inMemorySessionCache[orgId] = {
+                  ...(_inMemorySessionCache[orgId] ?? {}),
+                  ...data,
+                  'is_live': false,
+                  'active_student_count': 0,
+                  'active_student_name': '',
+                  'room_name': '${cType}_${orgId}_closed',
+                };
+              } else {
+                _inMemorySessionCache[orgId] = {
+                  ...(_inMemorySessionCache[orgId] ?? {}),
+                  ...data,
+                };
               }
               _emitRealtimeEvent(orgId, 'session_update', data);
             }
           },
-        )
-        .onPresenceSync((_) {
-          _evaluatePresenceState(orgId, ch);
-        })
-        .onPresenceJoin((_) {
-          _evaluatePresenceState(orgId, ch);
-        })
-        .onPresenceLeave((_) {
-          _evaluatePresenceState(orgId, ch);
-        });
+        );
 
       final completer = Completer<void>();
       ch.subscribe((status, [error]) {
@@ -480,20 +463,13 @@ class SupabaseService {
       try {
         final channel = await _ensureChannel(orgId);
         if (channel != null) {
-          try {
-            if (isLive) {
-              await channel.track(payload);
-            } else {
-              await channel.untrack();
-            }
-          } catch (_) {}
           await channel.sendBroadcastMessage(
             event: 'session_update',
             payload: payload,
           );
         }
       } catch (e) {
-        debugPrint('[Wasl] Supabase Broadcast/Track Error: $e');
+        debugPrint('[Wasl] Supabase Broadcast Error: $e');
       }
 
       // 2. Simpan secara persisten ke tabel database talaqqi_sessions
@@ -909,12 +885,12 @@ class SupabaseService {
     }
   }
 
-  /// Ambil status sesi terkini dari Database Supabase (dengan fallback Realtime & Cache)
+  /// Ambil status sesi terkini dari Database Supabase (dengan in-memory cache fallback)
   static Future<Map<String, dynamic>?> fetchActiveSession(String orgId) async {
     if (orgId.isEmpty) return null;
 
     if (_isInitialized && _client != null) {
-      // 1. Prioritas Utama: Query langsung dari tabel database talaqqi_sessions
+      // 1. Query langsung dari tabel database talaqqi_sessions
       try {
         final data = await _client!
             .from('talaqqi_sessions')
@@ -933,6 +909,18 @@ class SupabaseService {
             sessionMap['active_student_name'] = '';
           }
 
+          // Jika local cache menandai sesi sudah diakhiri dan update remote lebih lama dari local end,
+          // prioritaskan status false lokal untuk mencegah race condition DB commit.
+          if (_inMemorySessionCache.containsKey(orgId) &&
+              _inMemorySessionCache[orgId]?['is_live'] == false &&
+              sessionMap['is_live'] == true) {
+            final localUpdated = DateTime.tryParse(_inMemorySessionCache[orgId]?['updated_at']?.toString() ?? '');
+            final remoteUpdated = DateTime.tryParse(sessionMap['updated_at']?.toString() ?? '');
+            if (localUpdated != null && remoteUpdated != null && remoteUpdated.isBefore(localUpdated)) {
+              return _inMemorySessionCache[orgId];
+            }
+          }
+
           _inMemorySessionCache[orgId] = sessionMap;
           return sessionMap;
         } else {
@@ -942,32 +930,13 @@ class SupabaseService {
             'active_student_name': '',
             'class_type': 'private',
             'halaqoh_title': 'Kelas Private',
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
           };
           _inMemorySessionCache[orgId] = emptySession;
           return emptySession;
         }
       } catch (e) {
-        debugPrint('[Wasl] fetchActiveSession DB query error/fallback: $e');
-      }
-
-      // 2. Fallback: Presence State di Realtime Channel
-      try {
-        final channel = await _ensureChannel(orgId);
-        if (channel != null) {
-          final state = channel.presenceState();
-          for (final p in state) {
-            for (final presence in p.presences) {
-              final map = Map<String, dynamic>.from(presence.payload);
-              final roomName = (map['room_name'] ?? '').toString();
-              if (map['is_live'] == true && !roomName.endsWith('_closed')) {
-                _inMemorySessionCache[orgId] = map;
-                return map;
-              }
-            }
-          }
-        }
-      } catch (e) {
-        debugPrint('[Wasl] fetchActiveSession presence error: $e');
+        debugPrint('[Wasl] fetchActiveSession DB query error: $e');
       }
     }
 
@@ -994,12 +963,7 @@ class SupabaseService {
     void Function(Map<String, dynamic> data)? onPdfSync,
   }) {
     if (orgId.isEmpty) return null;
-
-    _ensureChannel(orgId).then((ch) {
-      if (ch != null) {
-        _evaluatePresenceState(orgId, ch);
-      }
-    });
+    _ensureChannel(orgId);
 
     return _getEventController(orgId).stream.listen((eventMap) {
       final eventType = eventMap['_event'] as String?;

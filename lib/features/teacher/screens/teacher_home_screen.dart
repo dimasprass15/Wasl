@@ -569,13 +569,14 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     ).then((endedSession) {
       if (mounted) {
         if (endedSession == true) {
-          SupabaseService.clearSessionCache(_orgId);
+          SupabaseService.markSessionLocallyEnded(_orgId, classType: targetClassType);
           setState(() {
             _isSessionLive = false;
             _uploadedPdfs.clear(); // Bersihkan list lokal ustadz setelah sesi berakhir
           });
+        } else {
+          _checkActiveSession();
         }
-        _checkActiveSession();
       }
     });
   }
