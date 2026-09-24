@@ -150,6 +150,80 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     _halaqohRoster.removeWhere((k, v) => _normalizeParticipantKey(v.name) == key || _normalizeParticipantKey(v.id) == key);
   }
 
+  static const int _kHalaqohMaxSantri = 10;
+
+  bool _isSameHalaqohParticipant(String rawA, String rawB) {
+    final a = _normalizeParticipantKey(rawA);
+    final b = _normalizeParticipantKey(rawB);
+    return a.isNotEmpty && b.isNotEmpty && (a == b || a.contains(b) || b.contains(a));
+  }
+
+  bool _rosterHasParticipant({required String rawId, required String name}) {
+    final idKey = _normalizeParticipantKey(rawId);
+    final nameKey = _normalizeParticipantKey(name);
+    if (idKey.isNotEmpty && _halaqohRoster.containsKey(idKey)) return true;
+    if (nameKey.isNotEmpty && _halaqohRoster.containsKey(nameKey)) return true;
+    return _halaqohRoster.values.any((p) =>
+        _isSameHalaqohParticipant(p.id, rawId) ||
+        _isSameHalaqohParticipant(p.name, rawId) ||
+        _isSameHalaqohParticipant(p.id, name) ||
+        _isSameHalaqohParticipant(p.name, name));
+  }
+
+  bool _isSpotlightedParticipant(String rawId, String name) {
+    final spotId = _spotlightedStudentId ?? '';
+    final spotName = _spotlightedStudentName ?? '';
+    if (spotId.isEmpty && spotName.isEmpty) return false;
+    return _isSameHalaqohParticipant(rawId, spotId) ||
+        _isSameHalaqohParticipant(name, spotId) ||
+        _isSameHalaqohParticipant(rawId, spotName) ||
+        _isSameHalaqohParticipant(name, spotName);
+  }
+
+  void _syncHalaqohRosterToSession() {
+    if (!widget.isGuru || _isEndingSessionForAll || _effectiveOrgId.isEmpty) return;
+    unawaited(
+      SupabaseService.setTalaqqiSessionState(
+        orgId: _effectiveOrgId,
+        teacherName: widget.guruName,
+        roomName: _effectiveRoomName,
+        isLive: true,
+        classType: widget.classType,
+        halaqohTitle: widget.halaqohTitle ?? 'Kelas Halaqoh',
+        surahNumber: _currentSurahNumber,
+        surahName: _currentSurahName,
+        isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
+        isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
+        canvasMode: _canvasMode.name,
+        activePdfUrl: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.publicUrl : null,
+        activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
+        activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
+        fontMultiplier: _mushafFontSizeMultiplier,
+        activeStudentCount: _halaqohRoster.length,
+        activeStudentName: _spotlightedStudentName ?? '',
+        spotlightedStudentId: _spotlightedStudentId,
+        spotlightedStudentName: _spotlightedStudentName,
+      ),
+    );
+  }
+
+  void _applyHalaqohStudentLeave({required String rawId, required String name}) {
+    final leaveKey = rawId.isNotEmpty ? rawId : name;
+    setState(() {
+      _removeHalaqohParticipant(leaveKey);
+      if (_isSpotlightedParticipant(rawId, name)) {
+        _spotlightedStudentId = null;
+        _spotlightedStudentName = null;
+      }
+      if (_halaqohRoster.isEmpty) {
+        _isRemoteSantriOnline = false;
+        _isRemoteSantriCameraOn = false;
+        _remoteVideoTrack = null;
+      }
+    });
+    _syncHalaqohRosterToSession();
+  }
+
   // Alur Keluar Sesi & Gangguan Sinyal (Reconnecting / Temporary Away)
   bool _isEndingSessionForAll = false;
   bool _isTeacherTemporaryAway = false;
@@ -340,6 +414,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
       _broadcastLivekitData({
         '_event': 'student_interaction',
         'action': 'leave',
+        'student_id': widget.santriName,
         'santri_name': widget.santriName,
       });
       if (widget.classType == 'private') {
@@ -356,7 +431,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
           orgId: _effectiveOrgId,
           santriName: widget.santriName,
           handRaised: false,
-          isJoin: false,
+          isLeave: true,
         ).timeout(const Duration(seconds: 4), onTimeout: () {}),
       );
     }
@@ -658,45 +733,12 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 : DateTime.now();
 
             if (isLeave) {
-              setState(() {
-                _removeHalaqohParticipant(sId.isNotEmpty ? sId : sName);
-                if (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == _normalizeParticipantKey(sId.isNotEmpty ? sId : sName)) {
-                  _spotlightedStudentId = null;
-                  _spotlightedStudentName = null;
-                }
-                if (_halaqohRoster.isEmpty) {
-                  _isRemoteSantriOnline = false;
-                  _isRemoteSantriCameraOn = false;
-                  _remoteVideoTrack = null;
-                }
-              });
-              if (!_isEndingSessionForAll) {
-                SupabaseService.setTalaqqiSessionState(
-                  orgId: _effectiveOrgId,
-                  teacherName: widget.guruName,
-                  roomName: _effectiveRoomName,
-                  isLive: true,
-                  classType: widget.classType,
-                  halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
-                  surahNumber: _currentSurahNumber,
-                  surahName: _currentSurahName,
-                  isMushafOpen: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.mushaf,
-                  isWhiteboard: _isMushafOpen && _canvasMode == TalaqqiCanvasMode.whiteboard,
-                  canvasMode: _canvasMode.name,
-                  activePdfUrl: _activePdf?.publicUrl,
-                  activePdfName: _activePdf?.fileName,
-                  activePdfId: _activePdf?.id,
-                  fontMultiplier: _mushafFontSizeMultiplier,
-                  activeStudentCount: _effectiveClassType == 'halaqoh'
-                      ? _halaqohRoster.length
-                      : (_isRemoteSantriOnline ? 1 : 0),
-                  activeStudentName: _effectiveClassType == 'halaqoh'
-                      ? (_spotlightedStudentName ?? '')
-                      : (_isRemoteSantriOnline ? _remoteSantriName : ''),
-                  spotlightedStudentId: _spotlightedStudentId,
-                  spotlightedStudentName: _spotlightedStudentName,
-                );
-              }
+              _applyHalaqohStudentLeave(rawId: sId, name: sName);
+              return;
+            }
+
+            // Heartbeat sisa dari santri yang sudah keluar tidak boleh menghidupkan ghost roster.
+            if (action == 'heartbeat' && !_rosterHasParticipant(rawId: sId, name: sName)) {
               return;
             }
 
@@ -1858,11 +1900,21 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
           final sId = (data['student_id'] ?? data['santri_name'] ?? 'santri').toString();
           final sName = (data['santri_name'] ?? 'Santri').toString();
           final isJoin = data['action'] == 'join';
+          final isLeave = data['action'] == 'leave';
           final sJoinedAt = data['joined_at'] != null
               ? (DateTime.tryParse(data['joined_at'].toString()) ?? DateTime.now())
               : DateTime.now();
 
           if (widget.isGuru) {
+            if (isLeave) {
+              _applyHalaqohStudentLeave(rawId: sId, name: sName);
+              break;
+            }
+
+            if (!isJoin && data['action'] == 'heartbeat' && !_rosterHasParticipant(rawId: sId, name: sName)) {
+              break;
+            }
+
             final participantKey = _normalizeParticipantKey(sId.isNotEmpty ? sId : sName);
             setState(() {
               _upsertHalaqohParticipant(
@@ -2140,7 +2192,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 needsRebuild = true;
               }
             } else {
-              if (_isRemoteSantriCameraOn != camOn) {
+              if (_isSpotlightedParticipant(sId, sName) && _isRemoteSantriCameraOn != camOn) {
                 _isRemoteSantriCameraOn = camOn;
                 needsRebuild = true;
               }
@@ -2330,6 +2382,28 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         );
       }
 
+      if (!widget.isGuru) {
+        final otherSantriCount = room.remoteParticipants.values
+            .where((p) => p.identity.startsWith('santri') && p.identity != identity)
+            .length;
+        if (otherSantriCount >= _kHalaqohMaxSantri) {
+          debugPrint('[Wasl Halaqoh] Room penuh ($otherSantriCount santri). Menolak santri ke-${otherSantriCount + 1}.');
+          await room.disconnect();
+          await room.dispose();
+          if (mounted) {
+            _showHalaqohRoomFullDialog(otherSantriCount);
+          }
+          return;
+        }
+        unawaited(
+          SupabaseService.trackStudentPresence(
+            orgId: effectiveOrgId,
+            studentName: widget.santriName,
+            classType: 'halaqoh',
+          ),
+        );
+      }
+
       _livekitRoom = room;
       if (mounted) {
         setState(() {
@@ -2439,10 +2513,19 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                   _isRemoteGuruLive = true;
                   _isRemoteGuruCameraOn = true;
                 } else if (isSantri) {
-                  _isRemoteSantriOnline = true;
-                  _isRemoteSantriCameraOn = true;
-                  if (widget.isGuru) {
-                    _remoteVideoTrack = vTrack;
+                  final sId = event.participant.identity;
+                  final sName = event.participant.name;
+                  if (_isSpotlightedParticipant(sId, sName) ||
+                      (_spotlightedStudentId == null && _spotlightedStudentName == null)) {
+                    _isRemoteSantriOnline = true;
+                    if (_isSpotlightedParticipant(sId, sName)) {
+                      _isRemoteSantriCameraOn = true;
+                      if (widget.isGuru) {
+                        _remoteVideoTrack = vTrack;
+                      }
+                    }
+                  } else {
+                    _isRemoteSantriOnline = true;
                   }
                 }
                 // Update di halaqoh roster jika ada
@@ -2514,9 +2597,13 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                   _remoteVideoTrack = event.publication.track as VideoTrack;
                 }
               } else if (isSantri) {
-                _isRemoteSantriCameraOn = true;
-                if (widget.isGuru && event.publication.track is VideoTrack) {
-                  _remoteVideoTrack = event.publication.track as VideoTrack;
+                final sName = event.participant.name;
+                final sId = event.participant.identity;
+                if (_isSpotlightedParticipant(sId, sName)) {
+                  _isRemoteSantriCameraOn = true;
+                  if (widget.isGuru && event.publication.track is VideoTrack) {
+                    _remoteVideoTrack = event.publication.track as VideoTrack;
+                  }
                 }
               }
               final pKey = _normalizeParticipantKey(event.participant.identity);
@@ -2563,9 +2650,13 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 _isRemoteGuruCameraOn = false;
                 _remoteVideoTrack = null;
               } else if (isSantri) {
-                _isRemoteSantriCameraOn = false;
-                if (widget.isGuru) {
-                  _remoteVideoTrack = null;
+                final sName = event.participant.name;
+                final sId = event.participant.identity;
+                if (_isSpotlightedParticipant(sId, sName)) {
+                  _isRemoteSantriCameraOn = false;
+                  if (widget.isGuru) {
+                    _remoteVideoTrack = null;
+                  }
                 }
               }
               final pKey = _normalizeParticipantKey(event.participant.identity);
@@ -2612,6 +2703,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
             });
 
             if (widget.isGuru && isSantri) {
+              _syncHalaqohRosterToSession();
               _broadcastLivekitData({
                 '_event': 'mushaf_sync',
                 'current_surah_number': _currentSurahNumber,
@@ -2642,6 +2734,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
               _broadcastLivekitData({
                 '_event': 'student_interaction',
                 'action': 'join',
+                'student_id': widget.santriName,
                 'santri_name': widget.santriName,
                 'hand_raised': _isHandRaised,
                 'student_mic_on': _isMicOn,
@@ -2655,7 +2748,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
             setState(() {
               if (widget.isGuru) {
                 _removeHalaqohParticipant(event.participant.identity);
-                if (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == _normalizeParticipantKey(event.participant.identity)) {
+                if (_isSpotlightedParticipant(event.participant.identity, event.participant.name)) {
                   _spotlightedStudentId = null;
                   _spotlightedStudentName = null;
                 }
@@ -2665,16 +2758,6 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                   _isRemoteSantriCameraOn = false;
                   _remoteVideoTrack = null;
                   _remoteSantriName = '';
-                }
-                // Jika santri disconnect di kelas privat, otomatis buka kunci ruang di DB
-                if (widget.classType == 'private') {
-                  unawaited(
-                    SupabaseService.updateSessionOccupied(
-                      orgId: _effectiveOrgId,
-                      isOccupied: false,
-                      studentName: '',
-                    ).timeout(const Duration(seconds: 4), onTimeout: () {}),
-                  );
                 }
               } else {
                 final isGuruDisconnected = event.participant.identity.startsWith('guru') ||
@@ -2700,6 +2783,9 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 }
               }
             });
+            if (widget.isGuru) {
+              _syncHalaqohRosterToSession();
+            }
           }
         });
 
@@ -2727,11 +2813,12 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         }
         for (final pub in p.videoTrackPublications) {
           if (pub.subscribed && pub.track is VideoTrack) {
-            _remoteVideoTrack = pub.track as VideoTrack;
-            if (widget.isGuru && isSantri) {
-              _isRemoteSantriCameraOn = true;
-            } else if (!widget.isGuru && isGuru) {
+            if (!widget.isGuru && isGuru) {
+              _remoteVideoTrack = pub.track as VideoTrack;
               _isRemoteGuruCameraOn = true;
+            } else if (widget.isGuru && isSantri && _isSpotlightedParticipant(p.identity, p.name)) {
+              _remoteVideoTrack = pub.track as VideoTrack;
+              _isRemoteSantriCameraOn = true;
             }
             final pKey = _normalizeParticipantKey(p.identity);
             final pNameKey = _normalizeParticipantKey(p.name);
@@ -2744,6 +2831,10 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
             }
           }
         }
+      }
+
+      if (widget.isGuru) {
+        _syncHalaqohRosterToSession();
       }
 
       if (_isMicOn) {
@@ -3564,6 +3655,76 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     );
   }
 
+  void _showHalaqohRoomFullDialog(int currentCount) {
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.3)),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.groups_rounded, color: Color(0xFFF59E0B), size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Kelas Halaqoh Penuh',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Kelas ini sudah mencapai batas $_kHalaqohMaxSantri santri ($currentCount hadir). Mohon menunggu hingga ada kursi kosong, lalu coba gabung kembali.',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 13,
+            color: Colors.white70,
+            height: 1.5,
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogCtx);
+                Navigator.pop(context);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandOceanic,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              child: Text(
+                'Kembali ke Beranda',
+                style: GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _handleSessionEndedByTeacher({bool force = false}) {
     if (_isSessionEndedDialogShown || !mounted || widget.isGuru) return;
 
@@ -3809,6 +3970,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                           _broadcastLivekitData({
                             '_event': 'student_interaction',
                             'action': 'leave',
+                            'student_id': widget.santriName,
                             'santri_name': widget.santriName,
                           });
 
@@ -3827,7 +3989,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                               orgId: _effectiveOrgId,
                               santriName: widget.santriName,
                               handRaised: false,
-                              isJoin: false,
+                              isLeave: true,
                             ).timeout(const Duration(seconds: 4), onTimeout: () {}),
                           );
 
