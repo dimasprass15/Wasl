@@ -270,6 +270,17 @@ class SupabaseService {
       ch
         .onBroadcast(event: 'session_update', callback: (payload) {
           final data = Map<String, dynamic>.from(payload);
+          final isLive = data['is_live'] == true;
+          if (!isLive) {
+            _lastSessionEndedAt[orgId] = DateTime.now();
+            if (_inMemorySessionCache.containsKey(orgId)) {
+              _inMemorySessionCache[orgId]!['is_live'] = false;
+              _inMemorySessionCache[orgId]!['active_student_count'] = 0;
+              _inMemorySessionCache[orgId]!['active_student_name'] = '';
+            }
+          } else {
+            _lastSessionEndedAt.remove(orgId);
+          }
           _emitRealtimeEvent(orgId, 'session_update', data);
         })
         .onBroadcast(event: 'mushaf_sync', callback: (payload) {
@@ -309,12 +320,27 @@ class SupabaseService {
             final newRecord = payload.newRecord;
             if (newRecord.isNotEmpty) {
               final data = Map<String, dynamic>.from(newRecord);
+              final isLive = data['is_live'] == true;
+              if (!isLive) {
+                _lastSessionEndedAt[orgId] = DateTime.now();
+              } else {
+                final endedAt = _lastSessionEndedAt[orgId];
+                if (endedAt != null && DateTime.now().difference(endedAt).inSeconds < 10) {
+                  // Sesi baru selesai, abaikan event stale dari database agar tidak kedip aktif lagi
+                  return;
+                }
+                _lastSessionEndedAt.remove(orgId);
+              }
               _emitRealtimeEvent(orgId, 'session_update', data);
             }
           },
         )
         .onPresenceSync((_) {
           try {
+            final endedAt = _lastSessionEndedAt[orgId];
+            if (endedAt != null && DateTime.now().difference(endedAt).inSeconds < 10) {
+              return;
+            }
             final state = ch.presenceState();
             for (final p in state) {
               for (final presence in p.presences) {
@@ -430,38 +456,48 @@ class SupabaseService {
         debugPrint('[Wasl] Supabase Broadcast/Track Error: $e');
       }
 
-      // 2. Simpan secara persisten ke tabel database talaqqi_sessions di background (unawaited)
-      unawaited(() async {
+      // 2. Simpan secara persisten ke tabel database talaqqi_sessions
+      final dbPayload = {
+        'org_id': orgId,
+        'teacher_name': teacherName,
+        'room_name': roomName,
+        'is_live': isLive,
+        'class_type': classType,
+        'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
+        'current_surah_number': surahNumber,
+        'current_surah_name': surahName,
+        'is_mushaf_open': isMushafOpen,
+        'is_whiteboard': isWhiteboard,
+        'canvas_mode': canvasMode ?? 'mushaf',
+        'active_pdf_url': canvasMode == 'pdf' ? activePdfUrl : null,
+        'active_pdf_name': canvasMode == 'pdf' ? activePdfName : null,
+        'active_pdf_id': canvasMode == 'pdf' ? activePdfId : null,
+        if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
+        if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
+        if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
+        'active_student_count': isLive ? (activeStudentCount ?? 0) : 0,
+        'active_student_name': isLive ? (activeStudentName ?? '') : '',
+        if (spotlightedStudentId != null) 'spotlighted_student_id': spotlightedStudentId,
+        if (spotlightedStudentName != null) 'spotlighted_student_name': spotlightedStudentName,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+
+      if (!isLive) {
+        // Saat sesi diakhiri, tunggu write database selesai agar status mati seketika dan konsisten
         try {
-          await _client!.from('talaqqi_sessions').upsert({
-            'org_id': orgId,
-            'teacher_name': teacherName,
-            'room_name': roomName,
-            'is_live': isLive,
-            'class_type': classType,
-            'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
-            'current_surah_number': surahNumber,
-            'current_surah_name': surahName,
-            'is_mushaf_open': isMushafOpen,
-            'is_whiteboard': isWhiteboard,
-            // Selalu tulis canvas_mode dan active_pdf_* ke DB
-            'canvas_mode': canvasMode ?? 'mushaf',
-            'active_pdf_url': canvasMode == 'pdf' ? activePdfUrl : null,
-            'active_pdf_name': canvasMode == 'pdf' ? activePdfName : null,
-            'active_pdf_id': canvasMode == 'pdf' ? activePdfId : null,
-            if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
-            if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
-            if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
-            if (!isLive) 'active_student_count': 0 else if (activeStudentCount != null) 'active_student_count': activeStudentCount,
-            if (!isLive) 'active_student_name': '' else if (activeStudentName != null) 'active_student_name': activeStudentName,
-            if (spotlightedStudentId != null) 'spotlighted_student_id': spotlightedStudentId,
-            if (spotlightedStudentName != null) 'spotlighted_student_name': spotlightedStudentName,
-            'updated_at': DateTime.now().toUtc().toIso8601String(),
-          });
+          await _client!.from('talaqqi_sessions').upsert(dbPayload).timeout(const Duration(seconds: 2));
         } catch (e) {
-          debugPrint('[Wasl] Supabase talaqqi_sessions DB upsert warning: $e');
+          debugPrint('[Wasl] End-session DB sync warning: $e');
         }
-      }());
+      } else {
+        unawaited(() async {
+          try {
+            await _client!.from('talaqqi_sessions').upsert(dbPayload);
+          } catch (e) {
+            debugPrint('[Wasl] Supabase talaqqi_sessions DB upsert warning: $e');
+          }
+        }());
+      }
     }
   }
 
@@ -762,9 +798,9 @@ class SupabaseService {
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
           
-          // Hanya tangkal jika sesi baru saja diakhiri secara manual oleh pengguna lokal dalam 5 detik terakhir
+          // Hanya tangkal jika sesi baru saja diakhiri secara manual oleh pengguna lokal dalam 10 detik terakhir
           final endedAt = _lastSessionEndedAt[orgId];
-          final justEnded = endedAt != null && DateTime.now().difference(endedAt).inSeconds < 5;
+          final justEnded = endedAt != null && DateTime.now().difference(endedAt).inSeconds < 10;
           if (justEnded && sessionMap['is_live'] == true) {
             sessionMap['is_live'] = false;
             sessionMap['active_student_count'] = 0;

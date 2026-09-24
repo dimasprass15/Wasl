@@ -3528,71 +3528,44 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
 
     _isSessionEndedDialogShown = true;
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: const Color(0xFF0F172A),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.3)),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.brandGold.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.check_circle_rounded, color: AppColors.brandGold, size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Sesi Selesai',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
+    // 1. Putus koneksi WebRTC / LiveKit seketika & rilis media
+    try {
+      _livekitRoom?.disconnect();
+      _livekitRoom?.dispose();
+    } catch (_) {}
+
+    // 2. Hentikan seluruh background timer
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _teacherWatchdogTimer?.cancel();
+    _teacherWatchdogTimer = null;
+    _timer?.cancel();
+    _timer = null;
+
+    // 3. Langsung tutup layar Halaqoh dan kembali ke Beranda Santri
+    if (mounted) {
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.check_circle_rounded, color: AppColors.brandGold, size: 20),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Ustadz telah menyelesaikan sesi kelas Halaqoh.',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: Colors.white),
                 ),
               ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Ustadz telah mengakhiri sesi talaqqi hari ini. Jazakumullahu khairan atas keikutsertaan Anda.',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13.5,
-            color: Colors.white70,
-            height: 1.5,
+            ],
           ),
+          backgroundColor: Color(0xFF0F172A),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+          duration: Duration(seconds: 4),
         ),
-        actions: [
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.pop(dialogCtx);
-                Navigator.pop(context);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brandOceanic,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              child: Text(
-                'Kembali ke Beranda',
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+      );
+    }
   }
 
   void _confirmEndCall() {
