@@ -173,20 +173,26 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   Future<void> _checkActiveSession() async {
     if (_orgId.isEmpty) return;
-    // Jika guru baru saja mengakhiri sesi dalam 10 detik terakhir,
-    // langsung pastikan status lokal non-aktif & cegah latensi database memicu banner kembali
-    if (_lastSessionEndedTime != null &&
-        DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
-      if (_isSessionLive) {
-        setState(() {
-          _isSessionLive = false;
-        });
-      }
-      return;
-    }
     try {
       final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && mounted) {
+        if (_lastSessionEndedTime != null) {
+          final rawUpdated = active['updated_at'];
+          DateTime? dbTime;
+          if (rawUpdated != null) {
+            dbTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
+          }
+          if (dbTime != null && dbTime.isAfter(_lastSessionEndedTime!)) {
+            _lastSessionEndedTime = null;
+          } else if (DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
+            if (_isSessionLive) {
+              setState(() {
+                _isSessionLive = false;
+              });
+            }
+            return;
+          }
+        }
         final isLive = _isSessionPayloadFresh(active);
         final classType = active['class_type'] ?? 'private';
 
@@ -214,10 +220,17 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
-          if (_lastSessionEndedTime != null &&
-              DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10 &&
-              data['is_live'] == true) {
-            return;
+          if (_lastSessionEndedTime != null && data['is_live'] == true) {
+            final rawUpdated = data['updated_at'];
+            DateTime? dbTime;
+            if (rawUpdated != null) {
+              dbTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
+            }
+            if (dbTime != null && dbTime.isAfter(_lastSessionEndedTime!)) {
+              _lastSessionEndedTime = null;
+            } else if (DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
+              return;
+            }
           }
           final isLive = _isSessionPayloadFresh(data);
           final classType = data['class_type'] ?? 'private';

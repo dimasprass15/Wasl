@@ -38,6 +38,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _activeStudentCount = 0;
   String _activeStudentName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
+  Timer? _pollTimer;
 
   @override
   void initState() {
@@ -54,6 +55,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   @override
   void dispose() {
     _sessionSub?.cancel();
+    _pollTimer?.cancel();
     AppUpdateService.stopPeriodicUpdateCheck();
     super.dispose();
   }
@@ -74,7 +76,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         }
       }
       if (dt != null) {
-        final diff = DateTime.now().toUtc().difference(dt).inSeconds;
+        final diff = DateTime.now().toUtc().difference(dt).inSeconds.abs();
         // Toleransi clock skew dan koneksi hingga 120 detik
         return diff <= 120;
       }
@@ -82,9 +84,35 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     return true;
   }
 
+  void _managePollingTimer(bool isLive) {
+    if (isLive) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    } else {
+      if (_pollTimer == null || !_pollTimer!.isActive) {
+        _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+          if (!mounted || _isTeacherLive) {
+            _pollTimer?.cancel();
+            _pollTimer = null;
+            return;
+          }
+          if (_orgId.isNotEmpty) {
+            try {
+              final active = await SupabaseService.fetchActiveSession(_orgId);
+              if (active != null && mounted) {
+                _applySessionData(active);
+              }
+            } catch (_) {}
+          }
+        });
+      }
+    }
+  }
+
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
-    final isLive = _isSessionPayloadFresh(data);
+    final hasExplicitLive = data.containsKey('is_live');
+    final isLive = hasExplicitLive ? _isSessionPayloadFresh(data) : _isTeacherLive;
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
@@ -124,6 +152,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _activeStudentName = studentName;
       });
     }
+
+    _managePollingTimer(isLive);
   }
 
   Future<void> _loadSessionAndOrgData() async {

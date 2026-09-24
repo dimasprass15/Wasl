@@ -253,11 +253,6 @@ class SupabaseService {
 
   static void _evaluatePresenceState(String orgId, RealtimeChannel ch) {
     try {
-      final endedAt = _lastSessionEndedAt[orgId];
-      if (endedAt != null && DateTime.now().difference(endedAt).inSeconds < 8) {
-        return; // Sesi baru saja diakhiri secara instan, jangan restore status dari presence lama
-      }
-
       final state = ch.presenceState();
       Map<String, dynamic>? ustadzPayload;
       final santriList = <Map<String, dynamic>>[];
@@ -271,6 +266,21 @@ class SupabaseService {
           } else if (role == 'santri') {
             santriList.add(payload);
           }
+        }
+      }
+
+      final endedAt = _lastSessionEndedAt[orgId];
+      if (endedAt != null) {
+        final rawUpdated = ustadzPayload?['updated_at'] ?? ustadzPayload?['started_at'] ?? ustadzPayload?['joined_at'];
+        DateTime? presenceTime;
+        if (rawUpdated != null) {
+          presenceTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
+        }
+        if (presenceTime != null && presenceTime.isAfter(endedAt)) {
+          // Ustadz memulai sesi baru secara sah setelah sesi sebelumnya berakhir
+          _lastSessionEndedAt.remove(orgId);
+        } else if (DateTime.now().toUtc().difference(endedAt).inSeconds < 8) {
+          return; // Sesi lama baru saja berakhir, abaikan sisa presence lama
         }
       }
 
@@ -330,7 +340,7 @@ class SupabaseService {
           final data = Map<String, dynamic>.from(payload);
           final isLive = data['is_live'] == true;
           if (!isLive) {
-            _lastSessionEndedAt[orgId] = DateTime.now();
+            _lastSessionEndedAt[orgId] = DateTime.now().toUtc();
             if (_inMemorySessionCache.containsKey(orgId)) {
               _inMemorySessionCache[orgId]!['is_live'] = false;
               _inMemorySessionCache[orgId]!['active_student_count'] = 0;
@@ -380,12 +390,21 @@ class SupabaseService {
               final data = Map<String, dynamic>.from(newRecord);
               final isLive = data['is_live'] == true;
               if (!isLive) {
-                _lastSessionEndedAt[orgId] = DateTime.now();
+                _lastSessionEndedAt[orgId] = DateTime.now().toUtc();
               } else {
                 final endedAt = _lastSessionEndedAt[orgId];
-                if (endedAt != null && DateTime.now().difference(endedAt).inSeconds < 10) {
-                  // Sesi baru selesai, abaikan event stale dari database agar tidak kedip aktif lagi
-                  return;
+                if (endedAt != null) {
+                  final rawUpdated = data['updated_at'];
+                  DateTime? dbTime;
+                  if (rawUpdated != null) {
+                    dbTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
+                  }
+                  if (dbTime != null && dbTime.isAfter(endedAt)) {
+                    _lastSessionEndedAt.remove(orgId);
+                  } else if (DateTime.now().toUtc().difference(endedAt).inSeconds < 10) {
+                    // Sesi lama baru selesai, abaikan echo lama dari database
+                    return;
+                  }
                 }
                 _lastSessionEndedAt.remove(orgId);
               }
@@ -474,7 +493,7 @@ class SupabaseService {
     };
 
     if (!isLive) {
-      _lastSessionEndedAt[orgId] = DateTime.now();
+      _lastSessionEndedAt[orgId] = DateTime.now().toUtc();
     } else {
       _lastSessionEndedAt.remove(orgId);
     }
@@ -554,7 +573,9 @@ class SupabaseService {
     required bool isOccupied,
     required String studentName,
   }) async {
+    final currentLive = _inMemorySessionCache[orgId]?['is_live'] ?? true;
     final payload = {
+      'is_live': currentLive,
       'active_student_count': isOccupied ? 1 : 0,
       'active_student_name': isOccupied ? studentName : '',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -607,13 +628,16 @@ class SupabaseService {
     try {
       final ch = await _ensureChannel(orgId);
       if (ch != null) {
+        final nowUtc = DateTime.now().toUtc().toIso8601String();
         await ch.track({
           'role': 'ustadz',
           'teacher_name': teacherName,
           'class_type': classType,
           'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
           'is_live': true,
-          'joined_at': DateTime.now().toUtc().toIso8601String(),
+          'joined_at': nowUtc,
+          'started_at': nowUtc,
+          'updated_at': nowUtc,
         });
       }
     } catch (e) {
@@ -915,12 +939,22 @@ class SupabaseService {
           final sessionMap = Map<String, dynamic>.from(data);
           
           // Hanya tangkal jika sesi baru saja diakhiri secara manual oleh pengguna lokal dalam 10 detik terakhir
+          // KECUALI jika waktu updated_at di database adalah setelah waktu berakhirnya sesi (sesi baru)
           final endedAt = _lastSessionEndedAt[orgId];
-          final justEnded = endedAt != null && DateTime.now().difference(endedAt).inSeconds < 10;
-          if (justEnded && sessionMap['is_live'] == true) {
-            sessionMap['is_live'] = false;
-            sessionMap['active_student_count'] = 0;
-            sessionMap['active_student_name'] = '';
+          if (endedAt != null && sessionMap['is_live'] == true) {
+            final rawUpdated = sessionMap['updated_at'];
+            DateTime? lastUpdated;
+            if (rawUpdated != null) {
+              lastUpdated = DateTime.tryParse(rawUpdated.toString())?.toUtc();
+            }
+            if (lastUpdated != null && lastUpdated.isAfter(endedAt)) {
+              // Sesi baru yang sah dari Ustadz
+              _lastSessionEndedAt.remove(orgId);
+            } else if (DateTime.now().toUtc().difference(endedAt).inSeconds < 10) {
+              sessionMap['is_live'] = false;
+              sessionMap['active_student_count'] = 0;
+              sessionMap['active_student_name'] = '';
+            }
           }
 
           // Periksa waktu updated_at: jika lebih dari 120 detik tidak ada heartbeat saat is_live true,
