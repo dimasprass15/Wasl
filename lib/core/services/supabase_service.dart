@@ -440,11 +440,12 @@ class SupabaseService {
     String? spotlightedStudentId,
     String? spotlightedStudentName,
   }) async {
+    final defaultPrefix = classType.toLowerCase() == 'private' ? 'private' : 'halaqoh';
     final effectiveRoomName = isLive
         ? (roomName.isNotEmpty && !roomName.endsWith('_closed')
             ? roomName
-            : 'halaqoh_${orgId}_active')
-        : 'halaqoh_${orgId}_closed';
+            : '${defaultPrefix}_${orgId}_active')
+        : '${defaultPrefix}_${orgId}_closed';
 
     final payload = {
       'org_id': orgId,

@@ -228,12 +228,12 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         : '';
     if (widget.isGuru) {
       _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
-      _effectiveRoomName = 'halaqoh_${_effectiveOrgId.isNotEmpty ? _effectiveOrgId : "room"}_$_currentSessionId';
+      _effectiveRoomName = 'private_${_effectiveOrgId.isNotEmpty ? _effectiveOrgId : "room"}_$_currentSessionId';
     } else {
       if (widget.roomName != null && widget.roomName!.isNotEmpty && !widget.roomName!.endsWith('_closed')) {
         _effectiveRoomName = widget.roomName!;
       } else {
-        _effectiveRoomName = 'halaqoh_${_effectiveOrgId.isNotEmpty ? _effectiveOrgId : "room"}';
+        _effectiveRoomName = 'private_${_effectiveOrgId.isNotEmpty ? _effectiveOrgId : "room"}';
       }
     }
     _mushafScrollController.addListener(_onMushafScroll);
@@ -640,7 +640,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       if (_currentSessionId.isEmpty) {
         _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
       }
-      _effectiveRoomName = 'halaqoh_${_effectiveOrgId}_$_currentSessionId';
+      _effectiveRoomName = 'private_${_effectiveOrgId}_$_currentSessionId';
       // 1. Guru mendengarkan kehadiran & interaksi Santri secara real-time
       _realtimeSubscription?.cancel();
       _realtimeSubscription = SupabaseService.subscribeToTalaqqiSession(
@@ -2233,21 +2233,21 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
       final servers = await ServerRoutingService.getAvailableServers(effectiveOrgId);
       if (widget.isGuru) {
-        if (_effectiveRoomName.isEmpty || _effectiveRoomName.startsWith('halaqoh_room')) {
+        if (_effectiveRoomName.isEmpty || _effectiveRoomName.contains('_room')) {
           if (_currentSessionId.isEmpty) {
             _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
           }
-          _effectiveRoomName = 'halaqoh_${effectiveOrgId}_$_currentSessionId';
+          _effectiveRoomName = 'private_${effectiveOrgId}_$_currentSessionId';
         }
       } else {
-        if (_effectiveRoomName.isEmpty || _effectiveRoomName.endsWith('_closed') || _effectiveRoomName == 'halaqoh_$effectiveOrgId' || _effectiveRoomName.startsWith('halaqoh_room')) {
+        if (_effectiveRoomName.isEmpty || _effectiveRoomName.endsWith('_closed') || _effectiveRoomName == 'private_$effectiveOrgId' || _effectiveRoomName.contains('_room')) {
           final active = await SupabaseService.fetchActiveSession(effectiveOrgId);
           if (active != null && active['room_name'] != null && !active['room_name'].toString().endsWith('_closed')) {
             _effectiveRoomName = active['room_name'].toString();
           } else if (widget.roomName != null && widget.roomName!.isNotEmpty && !widget.roomName!.endsWith('_closed')) {
             _effectiveRoomName = widget.roomName!;
           } else {
-            _effectiveRoomName = 'halaqoh_$effectiveOrgId';
+            _effectiveRoomName = 'private_$effectiveOrgId';
           }
         }
       }
@@ -3742,7 +3742,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                         SupabaseService.setTalaqqiSessionState(
                           orgId: _effectiveOrgId,
                           teacherName: widget.guruName,
-                          roomName: 'halaqoh_${_effectiveOrgId}_closed',
+                          roomName: 'private_${_effectiveOrgId}_closed',
                           isLive: false,
                           classType: widget.classType,
                           halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
