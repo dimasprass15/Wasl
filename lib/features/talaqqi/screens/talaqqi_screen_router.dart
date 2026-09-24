@@ -14,6 +14,7 @@ class TalaqqiScreenRouter extends StatelessWidget {
   final bool isGuru;
   final String classType;
   final String? halaqohTitle;
+  final String? roomName;
   final List<SessionPdfItem>? initialPdfs;
 
   const TalaqqiScreenRouter({
@@ -25,6 +26,7 @@ class TalaqqiScreenRouter extends StatelessWidget {
     this.isGuru = true,
     this.classType = 'private',
     this.halaqohTitle,
+    this.roomName,
     this.initialPdfs,
   });
 
@@ -42,6 +44,7 @@ class TalaqqiScreenRouter extends StatelessWidget {
         isGuru: isGuru,
         classType: 'halaqoh',
         halaqohTitle: halaqohTitle ?? 'Kelas Halaqoh',
+        roomName: roomName,
         initialPdfs: initialPdfs,
       );
     }
@@ -54,6 +57,7 @@ class TalaqqiScreenRouter extends StatelessWidget {
       isGuru: isGuru,
       classType: 'private',
       halaqohTitle: halaqohTitle ?? 'Kelas Private',
+      roomName: roomName,
       initialPdfs: initialPdfs,
     );
   }

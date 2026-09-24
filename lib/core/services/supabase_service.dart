@@ -436,7 +436,6 @@ class SupabaseService {
     required String teacherName,
     required String roomName,
     required bool isLive,
-    String? sessionId,
     String classType = 'private',
     String? halaqohTitle,
     int surahNumber = 1,
@@ -456,15 +455,14 @@ class SupabaseService {
     String? spotlightedStudentName,
   }) async {
     final effectiveRoomName = isLive
-        ? (sessionId != null && sessionId.isNotEmpty
-            ? 'halaqoh_${orgId}_$sessionId'
-            : (roomName.isNotEmpty ? roomName : 'halaqoh_${orgId}_active'))
+        ? (roomName.isNotEmpty && !roomName.endsWith('_closed')
+            ? roomName
+            : 'halaqoh_${orgId}_active')
         : 'halaqoh_${orgId}_closed';
 
     final payload = {
       'org_id': orgId,
       'room_name': effectiveRoomName,
-      'session_id': sessionId ?? '',
       'teacher_name': teacherName,
       'is_live': isLive,
       'class_type': classType,
@@ -611,7 +609,7 @@ class SupabaseService {
     required String orgId,
     required String teacherName,
     required String classType,
-    String? sessionId,
+    required String roomName,
     String? halaqohTitle,
   }) async {
     if (orgId.isEmpty) return;
@@ -619,15 +617,11 @@ class SupabaseService {
       final ch = await _ensureChannel(orgId);
       if (ch != null) {
         final nowUtc = DateTime.now().toUtc().toIso8601String();
-        final effectiveRoom = (sessionId != null && sessionId.isNotEmpty)
-            ? 'halaqoh_${orgId}_$sessionId'
-            : 'halaqoh_${orgId}_active';
         await ch.track({
           'role': 'ustadz',
           'teacher_name': teacherName,
           'class_type': classType,
-          'session_id': sessionId ?? '',
-          'room_name': effectiveRoom,
+          'room_name': roomName,
           'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
           'is_live': true,
           'joined_at': nowUtc,

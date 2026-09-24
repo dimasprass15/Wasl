@@ -35,6 +35,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   String _activeClassType = 'private'; // 'private' or 'halaqoh'
   String _activeHalaqohName = "Kelas Private";
   String _activeTeacherName = "Ustadz Pengampu";
+  String _activeRoomName = '';
   int _activeStudentCount = 0;
   String _activeStudentName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
@@ -96,6 +97,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     if (!mounted) return;
     final hasExplicitLive = data.containsKey('is_live');
     final isLive = hasExplicitLive ? _isSessionPayloadFresh(data) : _isTeacherLive;
+    final rawRoomName = (data['room_name'] ?? '').toString();
+    if (!isLive || rawRoomName.endsWith('_closed')) {
+      _activeRoomName = '';
+    } else if (rawRoomName.isNotEmpty) {
+      _activeRoomName = rawRoomName;
+    }
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
@@ -547,6 +554,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
           orgId: _orgId,
           isGuru: false,
           classType: _activeClassType,
+          roomName: _activeRoomName,
         ),
       ),
     );
