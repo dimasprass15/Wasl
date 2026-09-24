@@ -35,6 +35,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   String _selectedClassType = 'private'; // Default privat (1-on-1)
   bool _isSessionLive = false;
   String _activeSessionClassType = 'private';
+  bool _isSessionManuallyEnded = false; // Guard: cegah event stale menimpa state setelah sesi diakhiri
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
 
   @override
@@ -100,6 +101,9 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
+          // Abaikan update jika guru baru saja mengakhiri sesi secara manual
+          // untuk mencegah event lama/tertunda menampilkan banner sesi aktif kembali
+          if (_isSessionManuallyEnded && data['is_live'] == true) return;
           final isLive = data['is_live'] == true;
           final classType = data['class_type'] ?? 'private';
           setState(() {
@@ -481,11 +485,25 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     ).then((endedSession) {
       if (mounted) {
         if (endedSession == true) {
+          // Guru mengakhiri sesi: langsung reset state lokal tanpa menunggu DB sync
+          // agar banner "sesi sedang berlangsung" tidak muncul setelah kembali.
+          _isSessionManuallyEnded = true;
+          SupabaseService.clearSessionCache(_orgId);
           setState(() {
             _isSessionLive = false;
+            _activeSessionClassType = _selectedClassType;
           });
+          // Refresh dari DB setelah sedikit delay agar DB commit selesai lebih dulu
+          Future.delayed(const Duration(milliseconds: 1500), () {
+            if (mounted) {
+              _isSessionManuallyEnded = false;
+              _checkActiveSession();
+            }
+          });
+        } else {
+          // Keluar sementara: cek DB untuk mendapatkan state terkini
+          _checkActiveSession();
         }
-        _checkActiveSession();
       }
     });
   }

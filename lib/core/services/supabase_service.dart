@@ -229,6 +229,12 @@ class SupabaseService {
     return _sessionStreamControllers[orgId]!;
   }
 
+  /// Hapus cache sesi in-memory untuk orgId tertentu agar tidak ada data stale
+  /// dari sesi sebelumnya yang mempengaruhi state sesi baru.
+  static void clearSessionCache(String orgId) {
+    _inMemorySessionCache.remove(orgId);
+  }
+
   static void _emitRealtimeEvent(String orgId, String eventType, Map<String, dynamic> payload) {
     final eventMap = {
       '_event': eventType,

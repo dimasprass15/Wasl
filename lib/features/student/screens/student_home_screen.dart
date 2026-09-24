@@ -126,6 +126,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _applySessionData(activeSession);
       }
 
+      // Bersihkan cache sesi lama agar tidak ada event stale yang mempengaruhi state baru
+      SupabaseService.clearSessionCache(effectiveOrgId);
+
       // Berlangganan Real-Time ke sesi Ustadz dengan Kode / Organisasi yang sama
       _sessionSub?.cancel();
       _sessionSub = SupabaseService.subscribeToTalaqqiSession(
