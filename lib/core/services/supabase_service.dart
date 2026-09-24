@@ -410,57 +410,61 @@ class SupabaseService {
     _emitRealtimeEvent(orgId, 'session_update', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
-      // 1. Simpan secara persisten ke tabel database talaqqi_sessions
-      try {
-        await _client!.from('talaqqi_sessions').upsert({
-          'org_id': orgId,
-          'teacher_name': teacherName,
-          'room_name': roomName,
-          'is_live': isLive,
-          'class_type': classType,
-          'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
-          'current_surah_number': surahNumber,
-          'current_surah_name': surahName,
-          'is_mushaf_open': isMushafOpen,
-          'is_whiteboard': isWhiteboard,
-          if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
-          if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
-          if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
-          if (!isLive) 'active_student_count': 0 else if (activeStudentCount != null) 'active_student_count': activeStudentCount,
-          if (!isLive) 'active_student_name': '' else if (activeStudentName != null) 'active_student_name': activeStudentName,
-          if (spotlightedStudentId != null) 'spotlighted_student_id': spotlightedStudentId,
-          if (spotlightedStudentName != null) 'spotlighted_student_name': spotlightedStudentName,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        });
-      } catch (e) {
-        debugPrint('[Wasl] Supabase talaqqi_sessions DB upsert warning: $e');
-      }
-
-      // 2. Broadcast via Supabase Realtime WebSocket
-      try {
-        final channel = await _ensureChannel(orgId);
-        if (channel != null) {
-          try {
-            if (isLive) {
-              await channel.track(payload);
-            } else {
-              await channel.untrack();
-            }
-          } catch (_) {}
-          await channel.sendBroadcastMessage(
-            event: 'session_update',
-            payload: payload,
-          );
-          if (!isLive) {
+      // 1. Zero-Latency Broadcast via Supabase Realtime WebSocket (Instant)
+      unawaited(() async {
+        try {
+          final channel = await _ensureChannel(orgId);
+          if (channel != null) {
+            try {
+              if (isLive) {
+                await channel.track(payload);
+              } else {
+                await channel.untrack();
+              }
+            } catch (_) {}
             await channel.sendBroadcastMessage(
-              event: 'session_ended',
+              event: 'session_update',
               payload: payload,
             );
+            if (!isLive) {
+              await channel.sendBroadcastMessage(
+                event: 'session_ended',
+                payload: payload,
+              );
+            }
           }
+        } catch (e) {
+          debugPrint('[Wasl] Supabase Broadcast Error: $e');
         }
-      } catch (e) {
-        debugPrint('[Wasl] Supabase Broadcast/Track Error: $e');
-      }
+      }());
+
+      // 2. Simpan secara persisten ke tabel database talaqqi_sessions di background (unawaited)
+      unawaited(() async {
+        try {
+          await _client!.from('talaqqi_sessions').upsert({
+            'org_id': orgId,
+            'teacher_name': teacherName,
+            'room_name': roomName,
+            'is_live': isLive,
+            'class_type': classType,
+            'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
+            'current_surah_number': surahNumber,
+            'current_surah_name': surahName,
+            'is_mushaf_open': isMushafOpen,
+            'is_whiteboard': isWhiteboard,
+            if (fontMultiplier != null) 'font_multiplier': fontMultiplier,
+            if (teacherMicOn != null) 'teacher_mic_on': teacherMicOn,
+            if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
+            if (!isLive) 'active_student_count': 0 else if (activeStudentCount != null) 'active_student_count': activeStudentCount,
+            if (!isLive) 'active_student_name': '' else if (activeStudentName != null) 'active_student_name': activeStudentName,
+            if (spotlightedStudentId != null) 'spotlighted_student_id': spotlightedStudentId,
+            if (spotlightedStudentName != null) 'spotlighted_student_name': spotlightedStudentName,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          });
+        } catch (e) {
+          debugPrint('[Wasl] Supabase talaqqi_sessions DB upsert warning: $e');
+        }
+      }());
     }
   }
 
@@ -479,27 +483,33 @@ class SupabaseService {
     _emitRealtimeEvent(orgId, 'session_occupied', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
-      try {
-        await _client!.from('talaqqi_sessions').update({
-          'active_student_count': isOccupied ? 1 : 0,
-          'active_student_name': isOccupied ? studentName : '',
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        }).eq('org_id', orgId);
-      } catch (e) {
-        debugPrint('[Wasl] updateSessionOccupied DB error: $e');
-      }
-
-      try {
-        final channel = await _ensureChannel(orgId);
-        if (channel != null) {
-          await channel.sendBroadcastMessage(
-            event: 'session_update',
-            payload: payload,
-          );
+      // 1. Broadcast langsung via WebSocket
+      unawaited(() async {
+        try {
+          final channel = await _ensureChannel(orgId);
+          if (channel != null) {
+            await channel.sendBroadcastMessage(
+              event: 'session_update',
+              payload: payload,
+            );
+          }
+        } catch (e) {
+          debugPrint('[Wasl] updateSessionOccupied broadcast error: $e');
         }
-      } catch (e) {
-        debugPrint('[Wasl] updateSessionOccupied broadcast error: $e');
-      }
+      }());
+
+      // 2. Update DB di background
+      unawaited(() async {
+        try {
+          await _client!.from('talaqqi_sessions').update({
+            'active_student_count': isOccupied ? 1 : 0,
+            'active_student_name': isOccupied ? studentName : '',
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          }).eq('org_id', orgId);
+        } catch (e) {
+          debugPrint('[Wasl] updateSessionOccupied DB error: $e');
+        }
+      }());
     }
   }
 
@@ -518,27 +528,33 @@ class SupabaseService {
     _emitRealtimeEvent(orgId, 'session_spotlight', payload);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
-      try {
-        await _client!.from('talaqqi_sessions').update({
-          'spotlighted_student_id': spotlightedStudentId,
-          'spotlighted_student_name': spotlightedStudentName,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        }).eq('org_id', orgId);
-      } catch (e) {
-        debugPrint('[Wasl] updateSessionSpotlight DB error: $e');
-      }
-
-      try {
-        final channel = await _ensureChannel(orgId);
-        if (channel != null) {
-          await channel.sendBroadcastMessage(
-            event: 'session_update',
-            payload: payload,
-          );
+      // 1. Broadcast langsung via WebSocket
+      unawaited(() async {
+        try {
+          final channel = await _ensureChannel(orgId);
+          if (channel != null) {
+            await channel.sendBroadcastMessage(
+              event: 'session_update',
+              payload: payload,
+            );
+          }
+        } catch (e) {
+          debugPrint('[Wasl] updateSessionSpotlight broadcast error: $e');
         }
-      } catch (e) {
-        debugPrint('[Wasl] updateSessionSpotlight broadcast error: $e');
-      }
+      }());
+
+      // 2. Update DB di background
+      unawaited(() async {
+        try {
+          await _client!.from('talaqqi_sessions').update({
+            'spotlighted_student_id': spotlightedStudentId,
+            'spotlighted_student_name': spotlightedStudentName,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          }).eq('org_id', orgId);
+        } catch (e) {
+          debugPrint('[Wasl] updateSessionSpotlight DB error: $e');
+        }
+      }());
     }
   }
 

@@ -38,7 +38,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _activeStudentCount = 0;
   String _activeStudentName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
-
+  Timer? _fallbackPollTimer;
 
   @override
   void initState() {
@@ -54,6 +54,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   @override
   void dispose() {
     _sessionSub?.cancel();
+    _fallbackPollTimer?.cancel();
     super.dispose();
   }
 
@@ -106,6 +107,10 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     final session = await SupabaseService.getLocalUserSession();
     final orgData = await SupabaseService.fetchOrganizationDetails();
     final effectiveOrgId = session['orgId'] ?? orgData['id'] ?? '';
+
+    // Bersihkan cache sesi lama sebelum fetch agar tidak ada data stale
+    SupabaseService.clearSessionCache(effectiveOrgId);
+
     final activeSession = await SupabaseService.fetchActiveSession(effectiveOrgId);
 
     if (mounted) {
@@ -126,9 +131,6 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _applySessionData(activeSession);
       }
 
-      // Bersihkan cache sesi lama agar tidak ada event stale yang mempengaruhi state baru
-      SupabaseService.clearSessionCache(effectiveOrgId);
-
       // Berlangganan Real-Time ke sesi Ustadz dengan Kode / Organisasi yang sama
       _sessionSub?.cancel();
       _sessionSub = SupabaseService.subscribeToTalaqqiSession(
@@ -138,6 +140,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         },
         onMushafSync: (_) {},
       );
+
+      // Fast-sync periodic polling (safety net jika WebSocket sempat delay / reconnecting)
+      _fallbackPollTimer?.cancel();
+      _fallbackPollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+        if (!mounted || effectiveOrgId.isEmpty) return;
+        final latest = await SupabaseService.fetchActiveSession(effectiveOrgId);
+        if (latest != null && mounted) {
+          _applySessionData(latest);
+        }
+      });
     }
   }
 
