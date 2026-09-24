@@ -221,12 +221,10 @@ class SupabaseService {
   static final Map<String, RealtimeChannel> _activeChannels = {};
   static final Map<String, StreamController<Map<String, dynamic>>> _sessionStreamControllers = {};
   static final Map<String, Map<String, dynamic>> _inMemorySessionCache = {};
-  static final Map<String, DateTime> _lastSessionEndedAt = {};
 
   static void clearSessionCache(String orgId) {
     if (orgId.isNotEmpty) {
       _inMemorySessionCache.remove(orgId);
-      _lastSessionEndedAt.remove(orgId);
     }
   }
 
@@ -269,26 +267,14 @@ class SupabaseService {
         }
       }
 
-      final endedAt = _lastSessionEndedAt[orgId];
-      if (endedAt != null) {
-        final rawUpdated = ustadzPayload?['updated_at'] ?? ustadzPayload?['started_at'] ?? ustadzPayload?['joined_at'];
-        DateTime? presenceTime;
-        if (rawUpdated != null) {
-          presenceTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
-        }
-        if (presenceTime != null && presenceTime.isAfter(endedAt)) {
-          // Ustadz memulai sesi baru secara sah setelah sesi sebelumnya berakhir
-          _lastSessionEndedAt.remove(orgId);
-        } else if (DateTime.now().toUtc().difference(endedAt).inSeconds < 8) {
-          return; // Sesi lama baru saja berakhir, abaikan sisa presence lama
-        }
-      }
-
-      if (ustadzPayload != null) {
+      if (ustadzPayload != null && ustadzPayload['is_live'] == true) {
         final classType = (ustadzPayload['class_type'] ?? 'private').toString().toLowerCase();
         final isPrivate = classType != 'halaqoh' && classType != 'group';
+        final sessionId = ustadzPayload['session_id'] ?? '';
         final sessionData = {
           'is_live': true,
+          'session_id': sessionId,
+          'room_name': ustadzPayload['room_name'] ?? 'halaqoh_${orgId}_${sessionId.isNotEmpty ? sessionId : 'active'}',
           'teacher_name': ustadzPayload['teacher_name'] ?? 'Ustadz Pengampu',
           'class_type': classType,
           'halaqoh_title': ustadzPayload['halaqoh_title'] ?? (isPrivate ? 'Kelas Private' : 'Kelas Halaqoh'),
@@ -304,6 +290,8 @@ class SupabaseService {
         if (cached != null && cached['is_live'] == true) {
           final sessionData = {
             'is_live': false,
+            'session_id': '',
+            'room_name': 'halaqoh_${orgId}_closed',
             'active_student_count': 0,
             'active_student_name': '',
             'class_type': cached['class_type'] ?? 'private',
@@ -338,16 +326,17 @@ class SupabaseService {
       ch
         .onBroadcast(event: 'session_update', callback: (payload) {
           final data = Map<String, dynamic>.from(payload);
-          final isLive = data['is_live'] == true;
+          final roomName = (data['room_name'] ?? '').toString();
+          final isClosed = roomName.endsWith('_closed');
+          final isLive = (data['is_live'] == true) && !isClosed;
+          data['is_live'] = isLive;
           if (!isLive) {
-            _lastSessionEndedAt[orgId] = DateTime.now().toUtc();
             if (_inMemorySessionCache.containsKey(orgId)) {
               _inMemorySessionCache[orgId]!['is_live'] = false;
               _inMemorySessionCache[orgId]!['active_student_count'] = 0;
               _inMemorySessionCache[orgId]!['active_student_name'] = '';
+              _inMemorySessionCache[orgId]!['room_name'] = 'halaqoh_${orgId}_closed';
             }
-          } else {
-            _lastSessionEndedAt.remove(orgId);
           }
           _emitRealtimeEvent(orgId, 'session_update', data);
         })
@@ -388,25 +377,17 @@ class SupabaseService {
             final newRecord = payload.newRecord;
             if (newRecord.isNotEmpty) {
               final data = Map<String, dynamic>.from(newRecord);
-              final isLive = data['is_live'] == true;
+              final roomName = (data['room_name'] ?? '').toString();
+              final isClosed = roomName.endsWith('_closed');
+              final isLive = (data['is_live'] == true) && !isClosed;
+              data['is_live'] = isLive;
               if (!isLive) {
-                _lastSessionEndedAt[orgId] = DateTime.now().toUtc();
-              } else {
-                final endedAt = _lastSessionEndedAt[orgId];
-                if (endedAt != null) {
-                  final rawUpdated = data['updated_at'];
-                  DateTime? dbTime;
-                  if (rawUpdated != null) {
-                    dbTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
-                  }
-                  if (dbTime != null && dbTime.isAfter(endedAt)) {
-                    _lastSessionEndedAt.remove(orgId);
-                  } else if (DateTime.now().toUtc().difference(endedAt).inSeconds < 10) {
-                    // Sesi lama baru selesai, abaikan echo lama dari database
-                    return;
-                  }
+                if (_inMemorySessionCache.containsKey(orgId)) {
+                  _inMemorySessionCache[orgId]!['is_live'] = false;
+                  _inMemorySessionCache[orgId]!['active_student_count'] = 0;
+                  _inMemorySessionCache[orgId]!['active_student_name'] = '';
+                  _inMemorySessionCache[orgId]!['room_name'] = 'halaqoh_${orgId}_closed';
                 }
-                _lastSessionEndedAt.remove(orgId);
               }
               _emitRealtimeEvent(orgId, 'session_update', data);
             }
@@ -449,6 +430,7 @@ class SupabaseService {
     required String teacherName,
     required String roomName,
     required bool isLive,
+    String? sessionId,
     String classType = 'private',
     String? halaqohTitle,
     int surahNumber = 1,
@@ -467,9 +449,16 @@ class SupabaseService {
     String? spotlightedStudentId,
     String? spotlightedStudentName,
   }) async {
+    final effectiveRoomName = isLive
+        ? (sessionId != null && sessionId.isNotEmpty
+            ? 'halaqoh_${orgId}_$sessionId'
+            : (roomName.isNotEmpty ? roomName : 'halaqoh_${orgId}_active'))
+        : 'halaqoh_${orgId}_closed';
+
     final payload = {
       'org_id': orgId,
-      'room_name': roomName,
+      'room_name': effectiveRoomName,
+      'session_id': sessionId ?? '',
       'teacher_name': teacherName,
       'is_live': isLive,
       'class_type': classType,
@@ -491,12 +480,6 @@ class SupabaseService {
       if (spotlightedStudentName != null) 'spotlighted_student_name': spotlightedStudentName,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
-
-    if (!isLive) {
-      _lastSessionEndedAt[orgId] = DateTime.now().toUtc();
-    } else {
-      _lastSessionEndedAt.remove(orgId);
-    }
 
     _inMemorySessionCache[orgId] = payload;
     _emitRealtimeEvent(orgId, 'session_update', payload);
@@ -526,7 +509,7 @@ class SupabaseService {
       final dbPayload = {
         'org_id': orgId,
         'teacher_name': teacherName,
-        'room_name': roomName,
+        'room_name': effectiveRoomName,
         'is_live': isLive,
         'class_type': classType,
         'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
@@ -622,6 +605,7 @@ class SupabaseService {
     required String orgId,
     required String teacherName,
     required String classType,
+    String? sessionId,
     String? halaqohTitle,
   }) async {
     if (orgId.isEmpty) return;
@@ -629,10 +613,15 @@ class SupabaseService {
       final ch = await _ensureChannel(orgId);
       if (ch != null) {
         final nowUtc = DateTime.now().toUtc().toIso8601String();
+        final effectiveRoom = (sessionId != null && sessionId.isNotEmpty)
+            ? 'halaqoh_${orgId}_$sessionId'
+            : 'halaqoh_${orgId}_active';
         await ch.track({
           'role': 'ustadz',
           'teacher_name': teacherName,
           'class_type': classType,
+          'session_id': sessionId ?? '',
+          'room_name': effectiveRoom,
           'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
           'is_live': true,
           'joined_at': nowUtc,
@@ -937,60 +926,13 @@ class SupabaseService {
 
         if (data != null && data.isNotEmpty) {
           final sessionMap = Map<String, dynamic>.from(data);
+          final roomName = (sessionMap['room_name'] ?? '').toString();
+          final isClosed = roomName.endsWith('_closed');
           
-          // Hanya tangkal jika sesi baru saja diakhiri secara manual oleh pengguna lokal dalam 10 detik terakhir
-          // KECUALI jika waktu updated_at di database adalah setelah waktu berakhirnya sesi (sesi baru)
-          final endedAt = _lastSessionEndedAt[orgId];
-          if (endedAt != null && sessionMap['is_live'] == true) {
-            final rawUpdated = sessionMap['updated_at'];
-            DateTime? lastUpdated;
-            if (rawUpdated != null) {
-              lastUpdated = DateTime.tryParse(rawUpdated.toString())?.toUtc();
-            }
-            if (lastUpdated != null && lastUpdated.isAfter(endedAt)) {
-              // Sesi baru yang sah dari Ustadz
-              _lastSessionEndedAt.remove(orgId);
-            } else if (DateTime.now().toUtc().difference(endedAt).inSeconds < 10) {
-              sessionMap['is_live'] = false;
-              sessionMap['active_student_count'] = 0;
-              sessionMap['active_student_name'] = '';
-            }
-          }
-
-          // Periksa waktu updated_at: jika lebih dari 120 detik tidak ada heartbeat saat is_live true,
-          // anggap sesi telah selesai agar tidak nyangkut (toleransi koneksi & clock skew)
-          if (sessionMap['is_live'] == true && sessionMap['updated_at'] != null) {
-            try {
-              final rawStr = sessionMap['updated_at'].toString().trim();
-              DateTime? lastUpdated;
-              if (rawStr.endsWith('Z') || rawStr.contains('+') || RegExp(r'-\d\d:\d\d').hasMatch(rawStr)) {
-                lastUpdated = DateTime.tryParse(rawStr)?.toUtc();
-              } else {
-                final parsed = DateTime.tryParse(rawStr);
-                if (parsed != null) {
-                  lastUpdated = DateTime.utc(
-                    parsed.year,
-                    parsed.month,
-                    parsed.day,
-                    parsed.hour,
-                    parsed.minute,
-                    parsed.second,
-                    parsed.millisecond,
-                    parsed.microsecond,
-                  );
-                }
-              }
-              if (lastUpdated != null) {
-                final nowUtc = DateTime.now().toUtc();
-                final diffSeconds = nowUtc.difference(lastUpdated).inSeconds;
-                // Hanya matikan jika benar-benar mati lebih dari 120 detik
-                if (diffSeconds > 120) {
-                  sessionMap['is_live'] = false;
-                  sessionMap['active_student_count'] = 0;
-                  sessionMap['active_student_name'] = '';
-                }
-              }
-            } catch (_) {}
+          if (isClosed || sessionMap['is_live'] != true) {
+            sessionMap['is_live'] = false;
+            sessionMap['active_student_count'] = 0;
+            sessionMap['active_student_name'] = '';
           }
 
           _inMemorySessionCache[orgId] = sessionMap;
@@ -1018,7 +960,8 @@ class SupabaseService {
           for (final p in state) {
             for (final presence in p.presences) {
               final map = Map<String, dynamic>.from(presence.payload);
-              if (map['is_live'] == true) {
+              final roomName = (map['room_name'] ?? '').toString();
+              if (map['is_live'] == true && !roomName.endsWith('_closed')) {
                 _inMemorySessionCache[orgId] = map;
                 return map;
               }
@@ -1031,7 +974,12 @@ class SupabaseService {
     }
 
     if (_inMemorySessionCache.containsKey(orgId)) {
-      return _inMemorySessionCache[orgId];
+      final cached = _inMemorySessionCache[orgId]!;
+      final roomName = (cached['room_name'] ?? '').toString();
+      if (roomName.endsWith('_closed')) {
+        cached['is_live'] = false;
+      }
+      return cached;
     }
     return null;
   }

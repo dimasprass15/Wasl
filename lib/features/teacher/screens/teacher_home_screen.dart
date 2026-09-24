@@ -40,7 +40,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   String _activeSessionClassType = 'private';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
   Timer? _pollTimer;
-  DateTime? _lastSessionEndedTime;
 
   // Persiapan Dokumen PDF Sesi (Maksimal 2 File)
   final List<SessionPdfItem> _uploadedPdfs = [];
@@ -149,25 +148,8 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   bool _isSessionPayloadFresh(Map<String, dynamic> data) {
     if (data['is_live'] != true) return false;
-    final rawUpdatedAt = data['updated_at'];
-    if (rawUpdatedAt == null) return true;
-    try {
-      final rawStr = rawUpdatedAt.toString().trim();
-      DateTime? dt;
-      if (rawStr.endsWith('Z') || rawStr.contains('+') || RegExp(r'-\d\d:\d\d').hasMatch(rawStr)) {
-        dt = DateTime.tryParse(rawStr)?.toUtc();
-      } else {
-        final p = DateTime.tryParse(rawStr);
-        if (p != null) {
-          dt = DateTime.utc(p.year, p.month, p.day, p.hour, p.minute, p.second);
-        }
-      }
-      if (dt != null) {
-        final diff = DateTime.now().toUtc().difference(dt).inSeconds;
-        // Toleransi clock skew dan koneksi hingga 120 detik
-        return diff <= 120;
-      }
-    } catch (_) {}
+    final roomName = (data['room_name'] ?? '').toString();
+    if (roomName.endsWith('_closed')) return false;
     return true;
   }
 
@@ -176,23 +158,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     try {
       final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && mounted) {
-        if (_lastSessionEndedTime != null) {
-          final rawUpdated = active['updated_at'];
-          DateTime? dbTime;
-          if (rawUpdated != null) {
-            dbTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
-          }
-          if (dbTime != null && dbTime.isAfter(_lastSessionEndedTime!)) {
-            _lastSessionEndedTime = null;
-          } else if (DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
-            if (_isSessionLive) {
-              setState(() {
-                _isSessionLive = false;
-              });
-            }
-            return;
-          }
-        }
         final isLive = _isSessionPayloadFresh(active);
         final classType = active['class_type'] ?? 'private';
 
@@ -220,18 +185,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
-          if (_lastSessionEndedTime != null && data['is_live'] == true) {
-            final rawUpdated = data['updated_at'];
-            DateTime? dbTime;
-            if (rawUpdated != null) {
-              dbTime = DateTime.tryParse(rawUpdated.toString())?.toUtc();
-            }
-            if (dbTime != null && dbTime.isAfter(_lastSessionEndedTime!)) {
-              _lastSessionEndedTime = null;
-            } else if (DateTime.now().difference(_lastSessionEndedTime!).inSeconds < 10) {
-              return;
-            }
-          }
           final isLive = _isSessionPayloadFresh(data);
           final classType = data['class_type'] ?? 'private';
           if (_isSessionLive != isLive || _activeSessionClassType != classType) {
@@ -601,7 +554,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   }
 
   void _toggleLiveSession() {
-    _lastSessionEndedTime = null; // Reset saat Guru membuka sesi baru
     final targetClassType = _isSessionLive ? _activeSessionClassType : _selectedClassType;
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -617,7 +569,6 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     ).then((endedSession) {
       if (mounted) {
         if (endedSession == true) {
-          _lastSessionEndedTime = DateTime.now();
           setState(() {
             _isSessionLive = false;
             _uploadedPdfs.clear(); // Bersihkan list lokal ustadz setelah sesi berakhir

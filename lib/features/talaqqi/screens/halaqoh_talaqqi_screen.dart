@@ -49,7 +49,8 @@ class HalaqohTalaqqiScreen extends StatefulWidget {
 }
 
 class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
-  // Status Panggilan & Media
+  // Status Panggilan & Media (Zoom-Style Unique Session ID)
+  String _currentSessionId = '';
   bool _isMicOn = false;
   bool _isCameraOn = false;
   bool _isSpeakerOn = true;
@@ -622,6 +623,9 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     _effectiveOrgId = effectiveOrgId;
 
     if (widget.isGuru) {
+      if (_currentSessionId.isEmpty) {
+        _currentSessionId = 'sess_${DateTime.now().millisecondsSinceEpoch}';
+      }
       // 1. Guru mendengarkan kehadiran & interaksi Santri secara real-time
       _realtimeSubscription?.cancel();
       _realtimeSubscription = SupabaseService.subscribeToTalaqqiSession(
@@ -870,7 +874,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
       await SupabaseService.setTalaqqiSessionState(
         orgId: _effectiveOrgId,
         teacherName: widget.guruName,
-        roomName: 'halaqoh_$_effectiveOrgId',
+        roomName: 'halaqoh_${_effectiveOrgId}_$_currentSessionId',
+        sessionId: _currentSessionId,
         isLive: true,
         classType: _effectiveClassType,
         halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
@@ -894,6 +899,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         orgId: _effectiveOrgId,
         teacherName: widget.guruName,
         classType: _effectiveClassType,
+        sessionId: _currentSessionId,
         halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
       );
 
@@ -911,7 +917,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         SupabaseService.setTalaqqiSessionState(
           orgId: _effectiveOrgId,
           teacherName: widget.guruName,
-          roomName: 'halaqoh_$_effectiveOrgId',
+          roomName: 'halaqoh_${_effectiveOrgId}_$_currentSessionId',
+          sessionId: _currentSessionId,
           isLive: true,
           classType: _effectiveClassType,
           halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
@@ -3684,7 +3691,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                         SupabaseService.setTalaqqiSessionState(
                           orgId: _effectiveOrgId,
                           teacherName: widget.guruName,
-                          roomName: 'halaqoh_$_effectiveOrgId',
+                          roomName: 'halaqoh_${_effectiveOrgId}_closed',
+                          sessionId: '',
                           isLive: false,
                           classType: widget.classType,
                           halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
