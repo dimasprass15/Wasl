@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
@@ -72,6 +73,8 @@ class AppUpdateService {
     return '$h:$m WIB';
   }
 
+  static Timer? _periodicTimer;
+
   /// Memeriksa apakah aplikasi baru saja mengalami pembaruan (update)
   static Future<AppUpdateInfo?> checkAppUpdate() async {
     try {
@@ -82,25 +85,32 @@ class AppUpdateService {
 
       if (kIsWeb) {
         try {
+          final uri = Uri.base.resolve('version.json?t=${DateTime.now().millisecondsSinceEpoch}');
           final res = await http.get(
-            Uri.base.resolve('version.json?t=${DateTime.now().millisecondsSinceEpoch}'),
+            uri,
+            headers: {
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache',
+            },
           );
           if (res.statusCode == 200) {
             final data = jsonDecode(res.body) as Map<String, dynamic>;
             currentVersion = data['version'] ?? '1.0.0';
-            buildNumber = data['build_number'] ?? '5';
+            buildNumber = data['build_number']?.toString() ?? '1';
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[AppUpdateService] Web version check network error: $e');
+        }
       } else {
         // Native APK (Android / iOS): Baca dari bundled assets/version.json
         try {
           final jsonStr = await rootBundle.loadString('assets/version.json');
           final data = jsonDecode(jsonStr) as Map<String, dynamic>;
           currentVersion = data['version'] ?? '1.0.0';
-          buildNumber = data['build_number'] ?? '5';
+          buildNumber = data['build_number']?.toString() ?? '1';
         } catch (_) {
           currentVersion = '1.0.0';
-          buildNumber = '5';
+          buildNumber = '1';
         }
       }
 
@@ -144,7 +154,15 @@ class AppUpdateService {
       }
 
       // Jika ada notifikasi pending yang belum sempat ditampilkan ke pengguna
-      if (prefs.getBool(_keyPendingNotice) == true) {
+      bool hasPending = false;
+      final rawPending = prefs.get(_keyPendingNotice);
+      if (rawPending is bool) {
+        hasPending = rawPending;
+      } else if (rawPending is String) {
+        hasPending = rawPending.toLowerCase() == 'true';
+      }
+
+      if (hasPending) {
         final savedTimeStr = prefs.getString(_keyLastUpdateTime);
         final savedTime = savedTimeStr != null
             ? (DateTime.tryParse(savedTimeStr) ?? DateTime.now())
@@ -175,6 +193,7 @@ class AppUpdateService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_keyPendingNotice, false);
+      await prefs.setString(_keyPendingNotice, 'false');
     } catch (_) {}
   }
 
@@ -189,6 +208,21 @@ class AppUpdateService {
       );
       await markNoticeDismissed();
     }
+  }
+
+  /// Menjalankan pengecekan pembaruan berkala (misal tiap 60 detik) untuk mendeteksi deployment baru secara live
+  static void startPeriodicUpdateCheck(BuildContext context, {Duration interval = const Duration(seconds: 60)}) {
+    _periodicTimer?.cancel();
+    _periodicTimer = Timer.periodic(interval, (_) {
+      if (context.mounted) {
+        showUpdateDialogIfNeeded(context);
+      }
+    });
+  }
+
+  static void stopPeriodicUpdateCheck() {
+    _periodicTimer?.cancel();
+    _periodicTimer = null;
   }
 }
 

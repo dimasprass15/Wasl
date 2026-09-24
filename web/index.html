@@ -628,7 +628,10 @@
                   console.log('[Wasl PWA] Versi baru terdeteksi di latar belakang!');
                   try {
                     localStorage.setItem('wasl_pwa_pending_update_notice', 'true');
-                    localStorage.setItem('wasl_pwa_last_updated_time', new Date().toISOString());
+                    localStorage.setItem('flutter.wasl_pwa_pending_update_notice', 'true');
+                    var nowIso = new Date().toISOString();
+                    localStorage.setItem('wasl_pwa_last_updated_time', nowIso);
+                    localStorage.setItem('flutter.wasl_pwa_last_updated_time', nowIso);
                   } catch (e) {}
                 }
               });
@@ -640,7 +643,10 @@
           console.log('[Wasl PWA] Service Worker controller beralih ke versi terbaru.');
           try {
             localStorage.setItem('wasl_pwa_pending_update_notice', 'true');
-            localStorage.setItem('wasl_pwa_last_updated_time', new Date().toISOString());
+            localStorage.setItem('flutter.wasl_pwa_pending_update_notice', 'true');
+            var nowIso = new Date().toISOString();
+            localStorage.setItem('wasl_pwa_last_updated_time', nowIso);
+            localStorage.setItem('flutter.wasl_pwa_last_updated_time', nowIso);
           } catch (e) {}
         });
       }

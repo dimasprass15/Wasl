@@ -47,6 +47,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         AppUpdateService.showUpdateDialogIfNeeded(context);
+        AppUpdateService.startPeriodicUpdateCheck(context);
       }
     });
   }
@@ -55,6 +56,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   void dispose() {
     _sessionSub?.cancel();
     _fallbackPollTimer?.cancel();
+    AppUpdateService.stopPeriodicUpdateCheck();
     super.dispose();
   }
 
