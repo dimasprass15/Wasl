@@ -7,7 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
-import '../../talaqqi/screens/private_talaqqi_screen.dart';
+import '../../talaqqi/screens/talaqqi_screen_router.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   final String? initialDisplayName;
@@ -537,7 +537,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => PrivateTalaqqiScreen(
+        builder: (context) => TalaqqiScreenRouter(
           guruName: _activeTeacherName,
           orgName: _orgName,
           santriName: _displayName,

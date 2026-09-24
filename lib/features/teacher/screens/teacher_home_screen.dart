@@ -10,7 +10,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
 import '../../talaqqi/models/pdf_session_model.dart';
-import '../../talaqqi/screens/private_talaqqi_screen.dart';
+import '../../talaqqi/screens/talaqqi_screen_router.dart';
 import '../widgets/share_class_modal.dart';
 
 class TeacherHomeScreen extends StatefulWidget {
@@ -590,7 +590,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     final targetClassType = _isSessionLive ? _activeSessionClassType : _selectedClassType;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => PrivateTalaqqiScreen(
+        builder: (context) => TalaqqiScreenRouter(
           guruName: _displayName,
           orgName: _orgName,
           orgId: _orgId,

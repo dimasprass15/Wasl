@@ -7,7 +7,7 @@ import '../../core/utils/responsive.dart';
 import '../auth/screens/activation_screen.dart';
 import '../student/screens/student_home_screen.dart';
 import '../teacher/screens/teacher_home_screen.dart';
-import '../talaqqi/screens/private_talaqqi_screen.dart';
+import '../talaqqi/screens/talaqqi_screen_router.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -103,7 +103,7 @@ class _SplashScreenState extends State<SplashScreen>
                 : (orgName ?? 'Lembaga Wasl');
             final isGuru = role == 'ustadz';
 
-            targetScreen = PrivateTalaqqiScreen(
+            targetScreen = TalaqqiScreenRouter(
               guruName: isGuru ? displayName : targetTeacher,
               orgName: targetOrgName,
               santriName: isGuru ? '' : displayName,

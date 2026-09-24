@@ -8,7 +8,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../student/screens/student_home_screen.dart';
 import '../../teacher/screens/teacher_home_screen.dart';
-import '../../talaqqi/screens/private_talaqqi_screen.dart';
+import '../../talaqqi/screens/talaqqi_screen_router.dart';
 
 class ActivationScreen extends StatefulWidget {
   final String? pendingOrgId;
@@ -170,7 +170,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                       Navigator.pushReplacement(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => PrivateTalaqqiScreen(
+                          builder: (context) => TalaqqiScreenRouter(
                             guruName: isTeacher ? name : (pendingClass['teacherName']?.isNotEmpty == true ? pendingClass['teacherName']! : 'Ustadz Pengampu'),
                             orgName: pendingClass['orgName']?.isNotEmpty == true ? pendingClass['orgName']! : orgName,
                             santriName: isTeacher ? '' : name,
