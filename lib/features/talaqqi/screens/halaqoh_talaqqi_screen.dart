@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:uuid/uuid.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../../../core/services/livekit_service.dart';
 import '../../../core/services/pdf_storage_service.dart';
@@ -624,7 +625,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
 
     if (widget.isGuru) {
       if (_currentSessionId.isEmpty) {
-        _currentSessionId = 'sess_${DateTime.now().millisecondsSinceEpoch}';
+        _currentSessionId = 'tok_${const Uuid().v4()}';
       }
       // 1. Guru mendengarkan kehadiran & interaksi Santri secara real-time
       _realtimeSubscription?.cancel();
