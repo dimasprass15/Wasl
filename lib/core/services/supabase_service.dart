@@ -271,16 +271,19 @@ class SupabaseService {
         final classType = (ustadzPayload['class_type'] ?? 'private').toString().toLowerCase();
         final isPrivate = classType != 'halaqoh' && classType != 'group';
         final sessionId = ustadzPayload['session_id'] ?? '';
-        final int activeCount = ustadzPayload['active_student_count'] is num
-            ? (ustadzPayload['active_student_count'] as num).toInt()
-            : (isPrivate ? (santriList.isNotEmpty ? 1 : 0) : santriList.length);
-        final String activeName = (ustadzPayload['active_student_name'] ?? '').toString().isNotEmpty
-            ? ustadzPayload['active_student_name'].toString()
-            : (isPrivate && santriList.isNotEmpty ? (santriList.first['santri_name'] ?? 'Santri') : '');
+        
+        final int activeCount = isPrivate
+            ? (santriList.isNotEmpty ? 1 : 0)
+            : santriList.length;
+        final String activeName = (isPrivate && santriList.isNotEmpty)
+            ? (santriList.last['santri_name'] ?? _inMemorySessionCache[orgId]?['active_student_name'] ?? '').toString()
+            : (isPrivate ? '' : '');
+
+        final roomName = ustadzPayload['room_name'] ?? 'halaqoh_${orgId}_active';
         final sessionData = {
           'is_live': true,
           'session_id': sessionId,
-          'room_name': ustadzPayload['room_name'] ?? 'halaqoh_${orgId}_${sessionId.isNotEmpty ? sessionId : 'active'}',
+          'room_name': roomName,
           'teacher_name': ustadzPayload['teacher_name'] ?? 'Ustadz Pengampu',
           'class_type': classType,
           'halaqoh_title': ustadzPayload['halaqoh_title'] ?? (isPrivate ? 'Kelas Private' : 'Kelas Halaqoh'),
@@ -561,8 +564,14 @@ class SupabaseService {
     required String studentName,
   }) async {
     final currentLive = _inMemorySessionCache[orgId]?['is_live'] ?? true;
+    final currentRoomName = (_inMemorySessionCache[orgId]?['room_name'] ?? '').toString();
+    final effectiveRoom = currentRoomName.isNotEmpty
+        ? currentRoomName
+        : (currentLive ? 'halaqoh_${orgId}_active' : 'halaqoh_${orgId}_closed');
+
     final payload = {
       'is_live': currentLive,
+      'room_name': effectiveRoom,
       'active_student_count': isOccupied ? 1 : 0,
       'active_student_name': isOccupied ? studentName : '',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -571,6 +580,7 @@ class SupabaseService {
     if (_inMemorySessionCache.containsKey(orgId)) {
       _inMemorySessionCache[orgId]!['active_student_count'] = isOccupied ? 1 : 0;
       _inMemorySessionCache[orgId]!['active_student_name'] = isOccupied ? studentName : '';
+      _inMemorySessionCache[orgId]!['room_name'] = effectiveRoom;
     }
 
     _emitRealtimeEvent(orgId, 'session_occupied', payload);
@@ -611,6 +621,8 @@ class SupabaseService {
     required String classType,
     required String roomName,
     String? halaqohTitle,
+    int activeStudentCount = 0,
+    String activeStudentName = '',
   }) async {
     if (orgId.isEmpty) return;
     try {
@@ -624,6 +636,8 @@ class SupabaseService {
           'room_name': roomName,
           'halaqoh_title': halaqohTitle ?? (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private'),
           'is_live': true,
+          'active_student_count': activeStudentCount,
+          'active_student_name': activeStudentName,
           'joined_at': nowUtc,
           'started_at': nowUtc,
           'updated_at': nowUtc,

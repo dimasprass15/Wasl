@@ -2296,11 +2296,14 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
       // Private 1-on-1 Gating Check: Hanya 1 santri yang diperbolehkan di dalam kelas private
       if (widget.classType == 'private' && !widget.isGuru) {
-        final existingSantri = room.remoteParticipants.values.where((p) =>
-            p.identity.startsWith('santri') &&
-            p.identity != identity &&
-            p.name.trim().toLowerCase() != widget.santriName.trim().toLowerCase()
-        ).toList();
+        final existingSantri = room.remoteParticipants.values.where((p) {
+          final isSantri = p.identity.startsWith('santri') && p.identity != identity;
+          if (!isSantri) return false;
+          final pClean = p.name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final myClean = widget.santriName.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final isSame = pClean.isNotEmpty && pClean == myClean;
+          return !isSame;
+        }).toList();
 
         if (existingSantri.isNotEmpty) {
           final occName = existingSantri.first.name.isNotEmpty ? existingSantri.first.name : 'santri lain';
@@ -3815,6 +3818,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                             'santri_name': widget.santriName,
                           });
 
+                          SupabaseService.untrackStudentPresence(_effectiveOrgId);
                           if (widget.classType == 'private') {
                             unawaited(
                               SupabaseService.updateSessionOccupied(

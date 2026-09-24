@@ -38,6 +38,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   String _activeRoomName = '';
   int _activeStudentCount = 0;
   String _activeStudentName = '';
+  int _lastSessionUpdatedAtMs = 0;
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
   Timer? _pollTimer;
 
@@ -93,16 +94,30 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     }
   }
 
+  bool _isNameMatching(String a, String b) {
+    final cleanA = a.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    final cleanB = b.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return cleanA.isNotEmpty && cleanA == cleanB;
+  }
+
   void _applySessionData(Map<String, dynamic> data) {
     if (!mounted) return;
+
+    final updatedStr = (data['updated_at'] ?? '').toString();
+    final updatedMs = updatedStr.isNotEmpty ? (DateTime.tryParse(updatedStr)?.millisecondsSinceEpoch ?? 0) : 0;
+    if (updatedMs > 0) {
+      if (updatedMs < _lastSessionUpdatedAtMs) {
+        // Abaikan data stale dari query polling lambat yang tiba setelah event realtime baru
+        return;
+      }
+      _lastSessionUpdatedAtMs = updatedMs;
+    }
+
     final hasExplicitLive = data.containsKey('is_live');
     final isLive = hasExplicitLive ? _isSessionPayloadFresh(data) : _isTeacherLive;
     final rawRoomName = (data['room_name'] ?? '').toString();
-    if (!isLive || rawRoomName.endsWith('_closed')) {
-      _activeRoomName = '';
-    } else if (rawRoomName.isNotEmpty) {
-      _activeRoomName = rawRoomName;
-    }
+    final roomName = (!isLive || rawRoomName.endsWith('_closed')) ? '' : rawRoomName;
+
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
     final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
     final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
@@ -128,6 +143,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     }
 
     if (_isTeacherLive != isLive ||
+        _activeRoomName != roomName ||
         _activeClassType != classType ||
         _activeTeacherName != teacherName ||
         _activeHalaqohName != halaqohTitle ||
@@ -135,6 +151,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
         _activeStudentName != studentName) {
       setState(() {
         _isTeacherLive = isLive;
+        _activeRoomName = roomName;
         _activeClassType = classType;
         _activeTeacherName = teacherName;
         _activeHalaqohName = halaqohTitle;
@@ -538,7 +555,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     final isPrivateOccupied = !isHalaqoh &&
         _activeStudentCount > 0 &&
         _activeStudentName.trim().isNotEmpty &&
-        _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
+        !_isNameMatching(_activeStudentName, _displayName);
 
     if (isPrivateOccupied) {
       _showRoomOccupiedInfo();
@@ -875,7 +892,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                           final isPrivateOccupied = !isHalaqoh &&
                               _activeStudentCount > 0 &&
                               _activeStudentName.trim().isNotEmpty &&
-                              _activeStudentName.trim().toLowerCase() != _displayName.trim().toLowerCase();
+                              !_isNameMatching(_activeStudentName, _displayName);
 
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
