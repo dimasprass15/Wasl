@@ -104,7 +104,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 
     final hasExplicitLive = data.containsKey('is_live');
     final isLive = hasExplicitLive ? _isSessionPayloadFresh(data) : _isTeacherLive;
-    final rawRoomName = (data['room_name'] ?? '').toString();
+    final rawRoomName = data.containsKey('room_name')
+        ? (data['room_name'] ?? '').toString()
+        : _activeRoomName;
     final roomName = (!isLive || rawRoomName.endsWith('_closed')) ? '' : rawRoomName;
 
     final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();

@@ -185,8 +185,10 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       orgId: _orgId,
       onSessionUpdate: (data) {
         if (mounted) {
-          final isLive = _isSessionPayloadFresh(data);
-          final classType = data['class_type'] ?? 'private';
+          final isLive = data.containsKey('is_live')
+              ? _isSessionPayloadFresh(data)
+              : _isSessionLive;
+          final classType = (data['class_type'] ?? _activeSessionClassType).toString();
           if (_isSessionLive != isLive || _activeSessionClassType != classType) {
             setState(() {
               _isSessionLive = isLive;

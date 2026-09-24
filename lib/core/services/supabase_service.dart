@@ -523,27 +523,25 @@ class SupabaseService {
     required bool isOccupied,
     required String studentName,
   }) async {
-    final currentLive = _inMemorySessionCache[orgId]?['is_live'] ?? true;
-    final currentRoomName = (_inMemorySessionCache[orgId]?['room_name'] ?? '').toString();
-    final effectiveRoom = currentRoomName.isNotEmpty
-        ? currentRoomName
-        : (currentLive ? 'halaqoh_${orgId}_active' : 'halaqoh_${orgId}_closed');
-
-    final payload = {
-      'is_live': currentLive,
-      'room_name': effectiveRoom,
+    final cached = Map<String, dynamic>.from(_inMemorySessionCache[orgId] ?? {});
+    final occupancy = <String, dynamic>{
       'active_student_count': isOccupied ? 1 : 0,
       'active_student_name': isOccupied ? studentName : '',
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
-
-    if (_inMemorySessionCache.containsKey(orgId)) {
-      _inMemorySessionCache[orgId]!['active_student_count'] = isOccupied ? 1 : 0;
-      _inMemorySessionCache[orgId]!['active_student_name'] = isOccupied ? studentName : '';
-      _inMemorySessionCache[orgId]!['room_name'] = effectiveRoom;
+    final merged = <String, dynamic>{
+      ...cached,
+      ...occupancy,
+    };
+    // Partial occupancy tidak boleh menimpa room_name unik sesi private.
+    final currentRoomName = (cached['room_name'] ?? '').toString();
+    if (currentRoomName.isNotEmpty && !currentRoomName.endsWith('_closed')) {
+      merged['room_name'] = currentRoomName;
     }
 
-    _emitRealtimeEvent(orgId, 'session_occupied', payload);
+    _inMemorySessionCache[orgId] = merged;
+    // Kirim snapshot gabungan agar home santri tidak kehilangan room_name / is_live.
+    _emitRealtimeEvent(orgId, 'session_update', merged);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
       // 1. WebSocket Broadcast Instan
@@ -552,7 +550,7 @@ class SupabaseService {
         if (channel != null) {
           await channel.sendBroadcastMessage(
             event: 'session_update',
-            payload: payload,
+            payload: merged,
           );
         }
       } catch (e) {
@@ -858,9 +856,10 @@ class SupabaseService {
     bool? micOn,
     bool? cameraOn,
     bool isJoin = false,
+    bool isLeave = false,
   }) async {
     final payload = {
-      'action': isJoin ? 'join' : 'heartbeat',
+      'action': isLeave ? 'leave' : (isJoin ? 'join' : 'heartbeat'),
       'santri_name': santriName,
       'hand_raised': handRaised,
       'student_mic_on': micOn ?? false,
