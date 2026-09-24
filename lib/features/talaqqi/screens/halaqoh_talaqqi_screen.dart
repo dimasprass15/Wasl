@@ -876,14 +876,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         },
       );
 
-      // 2. Cek apakah ada sesi aktif di database agar tidak salah menimpa mode halaqoh
-      final existingSession = await SupabaseService.fetchActiveSession(_effectiveOrgId);
-      if (existingSession != null && existingSession['is_live'] == true) {
-        final existingType = existingSession['class_type'] as String?;
-        if (existingType != null && existingType.isNotEmpty) {
-          _effectiveClassType = existingType;
-        }
-      }
+      // 2. Publikasikan status Live Guru secara instan (<10ms)
 
       // Publikasikan status Live Guru
       await SupabaseService.setTalaqqiSessionState(
@@ -3715,7 +3708,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
                       _isEndingSessionForAll = true;
                       _heartbeatTimer?.cancel();
                       _heartbeatTimer = null;
@@ -3727,9 +3720,11 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                         'is_live': false,
                       });
 
-                      // 2. Kirim update sesi ke Supabase tanpa memblokir navigasi UI
-                      unawaited(
-                        SupabaseService.setTalaqqiSessionState(
+                      Navigator.pop(dialogCtx);
+
+                      // 2. Kirim update sesi mati ke Supabase DB & Realtime Channel
+                      try {
+                        await SupabaseService.setTalaqqiSessionState(
                           orgId: _effectiveOrgId,
                           teacherName: widget.guruName,
                           roomName: 'halaqoh_${_effectiveOrgId}_closed',
@@ -3742,17 +3737,18 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
                           activeStudentName: '',
                           spotlightedStudentId: '',
                           spotlightedStudentName: '',
-                        ).timeout(const Duration(seconds: 4), onTimeout: () {}),
-                      );
+                        ).timeout(const Duration(seconds: 2), onTimeout: () {});
+                      } catch (_) {}
 
                       // 3. Auto-cleanup file PDF di Supabase Storage untuk menghemat kuota
                       unawaited(
                         PdfStorageService.cleanupSessionPdfs(_effectiveOrgId),
                       );
 
-                      // 4. Langsung tutup dialog & kembali ke Beranda Guru secara instan (<50ms)
-                      Navigator.pop(dialogCtx);
-                      Navigator.pop(context, true);
+                      // 4. Kembali ke Beranda Guru
+                      if (mounted) {
+                        Navigator.pop(context, true);
+                      }
                     },
                     icon: const Icon(Icons.stop_circle_rounded, size: 18, color: Colors.white),
                     label: Text(

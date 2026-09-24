@@ -569,6 +569,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
     ).then((endedSession) {
       if (mounted) {
         if (endedSession == true) {
+          SupabaseService.clearSessionCache(_orgId);
           setState(() {
             _isSessionLive = false;
             _uploadedPdfs.clear(); // Bersihkan list lokal ustadz setelah sesi berakhir

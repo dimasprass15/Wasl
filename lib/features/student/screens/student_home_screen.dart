@@ -575,6 +575,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
     if (mounted) {
       setState(() {
+        _isTeacherLive = false;
+        _activeRoomName = '';
         _activeStudentCount = 0;
         _activeStudentName = '';
       });
