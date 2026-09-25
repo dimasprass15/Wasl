@@ -226,6 +226,118 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     });
   }
 
+  Completer<String>? _privateRoomReady;
+  int _resumedStudentCount = 0;
+  String _resumedStudentName = '';
+
+  bool _isPlaceholderPrivateRoom(String room) {
+    if (room.isEmpty) return true;
+    if (room.endsWith('_closed')) return true;
+    if (room.contains('_room')) return true;
+    if (_effectiveOrgId.isNotEmpty && room == 'private_$_effectiveOrgId') return true;
+    return false;
+  }
+
+  Future<String> _ensurePrivateSessionRoom(String orgId) async {
+    if (!_isPlaceholderPrivateRoom(_effectiveRoomName)) {
+      return _effectiveRoomName;
+    }
+    if (_privateRoomReady != null) {
+      return _privateRoomReady!.future;
+    }
+    _privateRoomReady = Completer<String>();
+    try {
+      final active = await SupabaseService.fetchActiveSession(orgId);
+      final liveRoom = (active?['room_name'] ?? '').toString();
+      final isLive = active != null &&
+          (active['is_live'] == true || active['is_live'] == 1 || active['is_live'] == 'true') &&
+          liveRoom.isNotEmpty &&
+          !liveRoom.endsWith('_closed');
+      if (isLive) {
+        _effectiveRoomName = liveRoom;
+        _resumedStudentCount = (active?['active_student_count'] as num?)?.toInt() ?? 0;
+        _resumedStudentName = (active?['active_student_name'] ?? '').toString().trim();
+      } else {
+        if (_currentSessionId.isEmpty) {
+          _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
+        }
+        _effectiveRoomName = 'private_${orgId}_$_currentSessionId';
+      }
+      if (!_privateRoomReady!.isCompleted) {
+        _privateRoomReady!.complete(_effectiveRoomName);
+      }
+      return _effectiveRoomName;
+    } catch (e) {
+      final pending = _privateRoomReady;
+      _privateRoomReady = null;
+      if (pending != null && !pending.isCompleted) {
+        pending.completeError(e);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _adoptExistingPrivateSantri(Room room) async {
+    if (!widget.isGuru || widget.classType != 'private') return;
+    var found = false;
+    for (final p in room.remoteParticipants.values) {
+      if (!p.identity.startsWith('santri')) continue;
+      found = true;
+      final sName = p.name.isNotEmpty ? p.name : 'Santri';
+      _markPrivateSantriPresent(rawId: p.identity, name: sName);
+      for (final pub in [...p.videoTrackPublications, ...p.audioTrackPublications]) {
+        try {
+          if (!pub.subscribed) {
+            await pub.subscribe();
+          }
+        } catch (_) {}
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      for (final pub in p.videoTrackPublications) {
+        if (pub.track is VideoTrack) {
+          _remoteVideoTrack = pub.track as VideoTrack;
+          _isRemoteSantriCameraOn = true;
+        }
+      }
+    }
+    if (found && mounted) {
+      setState(() {
+        _isRemoteSantriOnline = true;
+      });
+      _setPrivateOccupied(true, studentName: _privatePresentSantriName());
+    }
+  }
+
+  Future<void> _republishLocalStudentMedia() async {
+    if (widget.isGuru || _livekitRoom?.localParticipant == null) return;
+    try {
+      if (_isMicOn) {
+        try {
+          await _livekitRoom!.localParticipant!.setMicrophoneEnabled(false);
+        } catch (_) {}
+        await _livekitRoom!.localParticipant!.setMicrophoneEnabled(true);
+      }
+      if (_isCameraOn) {
+        try {
+          await _livekitRoom!.localParticipant!.setCameraEnabled(false);
+        } catch (_) {}
+        await _livekitRoom!.localParticipant!.setCameraEnabled(true);
+        VideoTrack? vTrack;
+        for (final pub in _livekitRoom!.localParticipant!.videoTrackPublications) {
+          if (pub.track is VideoTrack) {
+            vTrack = pub.track as VideoTrack;
+            break;
+          }
+        }
+        if (mounted && vTrack != null) {
+          setState(() => _localVideoTrack = vTrack);
+        }
+      }
+    } catch (e) {
+      debugPrint('[Wasl] Republish student media error: $e');
+    }
+  }
+
   // Alur Keluar Sesi & Gangguan Sinyal (Reconnecting / Temporary Away)
   bool _isEndingSessionForAll = false;
   bool _isTeacherTemporaryAway = false;
@@ -308,10 +420,9 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           !widget.roomName!.endsWith('_closed') &&
           !widget.roomName!.contains('_room')) {
         _effectiveRoomName = widget.roomName!;
-      } else {
-        _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
-        _effectiveRoomName = 'private_${_effectiveOrgId.isNotEmpty ? _effectiveOrgId : "room"}_$_currentSessionId';
       }
+      // Jangan buat UUID baru di sini. Room live yang sudah ada akan diambil
+      // lewat _ensurePrivateSessionRoom agar Keluar Sementara tidak membuka sesi baru.
     } else {
       if (widget.roomName != null && widget.roomName!.isNotEmpty && !widget.roomName!.endsWith('_closed')) {
         _effectiveRoomName = widget.roomName!;
@@ -721,20 +832,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     _effectiveOrgId = effectiveOrgId;
 
     if (widget.isGuru) {
-      if (_effectiveRoomName.isEmpty || _effectiveRoomName.contains('_room') || _effectiveRoomName.endsWith('_closed')) {
-        final active = await SupabaseService.fetchActiveSession(_effectiveOrgId);
-        if (active != null &&
-            active['room_name'] != null &&
-            !active['room_name'].toString().endsWith('_closed') &&
-            active['is_live'] == true) {
-          _effectiveRoomName = active['room_name'].toString();
-        } else {
-          if (_currentSessionId.isEmpty) {
-            _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
-          }
-          _effectiveRoomName = 'private_${_effectiveOrgId}_$_currentSessionId';
-        }
-      }
+      await _ensurePrivateSessionRoom(_effectiveOrgId);
       // 1. Guru mendengarkan kehadiran & interaksi Santri secara real-time
       _realtimeSubscription?.cancel();
       _realtimeSubscription = SupabaseService.subscribeToTalaqqiSession(
@@ -983,6 +1081,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         teacherName: widget.guruName,
         roomName: _effectiveRoomName,
         isLive: true,
+        isTemporaryAway: false,
         classType: _effectiveClassType,
         halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
         teacherMicOn: _isMicOn,
@@ -998,6 +1097,16 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
         activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
         activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
+        activeStudentCount: _effectiveClassType == 'halaqoh'
+            ? _halaqohRoster.length
+            : (_isPrivateSantriPresent()
+                ? 1
+                : (_resumedStudentCount > 0 ? _resumedStudentCount : 0)),
+        activeStudentName: _effectiveClassType == 'halaqoh'
+            ? (_spotlightedStudentName ?? '')
+            : (_isPrivateSantriPresent()
+                ? _privatePresentSantriName()
+                : _resumedStudentName),
       );
 
       // Daftarkan status Live Guru di Presence WebSocket secara instan
@@ -1934,6 +2043,26 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           }
           break;
 
+        case 'teacher_rejoined':
+          if (!widget.isGuru) {
+            setState(() {
+              _isTeacherTemporaryAway = false;
+              _isTeacherReconnecting = false;
+              _isRemoteGuruLive = true;
+            });
+            unawaited(_republishLocalStudentMedia());
+            _broadcastLivekitData({
+              '_event': 'student_interaction',
+              'action': 'join',
+              'student_id': widget.santriName,
+              'santri_name': widget.santriName,
+              'hand_raised': _isHandRaised,
+              'student_mic_on': _isMicOn,
+              'student_camera_on': _isCameraOn,
+            });
+          }
+          break;
+
         case 'session_ended':
           if (!widget.isGuru) {
             _handleSessionEndedByTeacher(force: true);
@@ -2370,20 +2499,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
 
       final servers = await ServerRoutingService.getAvailableServers(effectiveOrgId);
       if (widget.isGuru) {
-        if (_effectiveRoomName.isEmpty || _effectiveRoomName.contains('_room') || _effectiveRoomName.endsWith('_closed')) {
-          final active = await SupabaseService.fetchActiveSession(effectiveOrgId);
-          if (active != null &&
-              active['room_name'] != null &&
-              !active['room_name'].toString().endsWith('_closed') &&
-              active['is_live'] == true) {
-            _effectiveRoomName = active['room_name'].toString();
-          } else {
-            if (_currentSessionId.isEmpty) {
-              _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
-            }
-            _effectiveRoomName = 'private_${effectiveOrgId}_$_currentSessionId';
-          }
-        }
+        await _ensurePrivateSessionRoom(effectiveOrgId);
       } else {
         if (_effectiveRoomName.isEmpty || _effectiveRoomName.endsWith('_closed') || _effectiveRoomName == 'private_$effectiveOrgId' || _effectiveRoomName.contains('_room')) {
           final active = await SupabaseService.fetchActiveSession(effectiveOrgId);
@@ -2717,6 +2833,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                   event.participant.identity == room.localParticipant!.identity);
             if (isLocal && event.publication.track is VideoTrack) {
               _localVideoTrack = event.publication.track as VideoTrack;
+            } else if (!isLocal && !event.publication.subscribed) {
+              unawaited(event.publication.subscribe());
             }
             setState(() {});
           }
@@ -2822,9 +2940,11 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
                 });
               }
             } else if (!widget.isGuru) {
+              unawaited(_republishLocalStudentMedia());
               _broadcastLivekitData({
                 '_event': 'student_interaction',
                 'action': 'join',
+                'student_id': widget.santriName,
                 'santri_name': widget.santriName,
                 'hand_raised': _isHandRaised,
                 'student_mic_on': _isMicOn,
@@ -2888,44 +3008,22 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
       for (final p in room.remoteParticipants.values) {
         final isSantri = p.identity.startsWith('santri');
         final isGuru = p.identity.startsWith('guru') || (!isSantri);
-        if (widget.isGuru && isSantri) {
-          _isRemoteSantriOnline = true;
-          _remoteConnectionQuality = p.connectionQuality;
-          final sName = p.name.isNotEmpty ? p.name : 'Santri';
-          final sId = p.identity;
-          _upsertHalaqohParticipant(
-            rawId: sId,
-            name: sName,
-            joinedAt: DateTime.now(),
-            isOnline: true,
-            connectionQuality: p.connectionQuality,
-          );
-          if (p.name.isNotEmpty) _remoteSantriName = p.name;
-        } else if (!widget.isGuru && isGuru) {
+        if (!widget.isGuru && isGuru) {
           _isRemoteGuruLive = true;
           _remoteConnectionQuality = p.connectionQuality;
           if (p.name.isNotEmpty) _remoteGuruName = p.name;
-        }
-        for (final pub in p.videoTrackPublications) {
-          if (pub.subscribed && pub.track is VideoTrack) {
-            _remoteVideoTrack = pub.track as VideoTrack;
-            if (widget.isGuru && isSantri) {
-              _isRemoteSantriCameraOn = true;
-            } else if (!widget.isGuru && isGuru) {
+          for (final pub in p.videoTrackPublications) {
+            try {
+              if (!pub.subscribed) await pub.subscribe();
+            } catch (_) {}
+            if (pub.track is VideoTrack) {
+              _remoteVideoTrack = pub.track as VideoTrack;
               _isRemoteGuruCameraOn = true;
-            }
-            final pKey = _normalizeParticipantKey(p.identity);
-            final pNameKey = _normalizeParticipantKey(p.name);
-            for (final hp in _halaqohRoster.values) {
-              final itemKey = _normalizeParticipantKey(hp.id);
-              final itemNameKey = _normalizeParticipantKey(hp.name);
-              if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
-                hp.isCameraOn = true;
-              }
             }
           }
         }
       }
+      await _adoptExistingPrivateSantri(room);
 
       if (widget.isGuru && widget.classType == 'private' && _isRemoteSantriOnline) {
         _setPrivateOccupied(true, studentName: _privatePresentSantriName());
@@ -2970,6 +3068,18 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
             'camera_on': true,
             'is_guru': true,
           });
+          _broadcastLivekitData({
+            '_event': 'teacher_rejoined',
+            'request_media': true,
+          });
+          unawaited(() async {
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+            if (!mounted || _livekitRoom == null) return;
+            await _adoptExistingPrivateSantri(_livekitRoom!);
+            await Future<void>.delayed(const Duration(milliseconds: 1200));
+            if (!mounted || _livekitRoom == null) return;
+            await _adoptExistingPrivateSantri(_livekitRoom!);
+          }());
         } catch (e) {
           debugPrint('[Wasl LiveKit] Auto-enable teacher camera error: $e');
         }
