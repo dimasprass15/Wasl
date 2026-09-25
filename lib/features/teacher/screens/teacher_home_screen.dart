@@ -38,6 +38,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
   String _selectedClassType = 'private'; // Default privat (1-on-1)
   bool _isSessionLive = false;
   String _activeSessionClassType = 'private';
+  String _activeRoomName = '';
   StreamSubscription<Map<String, dynamic>>? _sessionSub;
   Timer? _pollTimer;
 
@@ -160,11 +161,15 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       if (active != null && mounted) {
         final isLive = _isSessionPayloadFresh(active);
         final classType = active['class_type'] ?? 'private';
+        final roomName = isLive ? (active['room_name'] ?? '').toString() : '';
 
-        if (_isSessionLive != isLive || _activeSessionClassType != classType) {
+        if (_isSessionLive != isLive ||
+            _activeSessionClassType != classType ||
+            _activeRoomName != roomName) {
           setState(() {
             _isSessionLive = isLive;
             _activeSessionClassType = classType;
+            _activeRoomName = roomName;
             if (isLive) {
               _selectedClassType = classType;
             }
@@ -173,6 +178,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
       } else if (mounted && _isSessionLive) {
         setState(() {
           _isSessionLive = false;
+          _activeRoomName = '';
         });
       }
     } catch (_) {}
@@ -189,10 +195,14 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
               ? _isSessionPayloadFresh(data)
               : _isSessionLive;
           final classType = (data['class_type'] ?? _activeSessionClassType).toString();
-          if (_isSessionLive != isLive || _activeSessionClassType != classType) {
+          final roomName = isLive ? (data['room_name'] ?? _activeRoomName).toString() : '';
+          if (_isSessionLive != isLive ||
+              _activeSessionClassType != classType ||
+              _activeRoomName != roomName) {
             setState(() {
               _isSessionLive = isLive;
               _activeSessionClassType = classType;
+              _activeRoomName = roomName;
               if (isLive) {
                 _selectedClassType = classType;
               }
@@ -557,6 +567,10 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
 
   void _toggleLiveSession() {
     final targetClassType = _isSessionLive ? _activeSessionClassType : _selectedClassType;
+    final targetRoomName = (_isSessionLive && _activeRoomName.isNotEmpty && !_activeRoomName.endsWith('_closed'))
+        ? _activeRoomName
+        : null;
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => TalaqqiScreenRouter(
@@ -565,6 +579,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           orgId: _orgId,
           isGuru: true,
           classType: targetClassType,
+          roomName: targetRoomName,
           initialPdfs: List.from(_uploadedPdfs),
         ),
       ),
@@ -574,6 +589,7 @@ class _TeacherHomeScreenState extends State<TeacherHomeScreen> {
           SupabaseService.markSessionLocallyEnded(_orgId, classType: targetClassType);
           setState(() {
             _isSessionLive = false;
+            _activeRoomName = '';
             _uploadedPdfs.clear(); // Bersihkan list lokal ustadz setelah sesi berakhir
           });
         } else {
