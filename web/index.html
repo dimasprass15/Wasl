@@ -654,6 +654,36 @@
     })();
   </script>
 
+  <!-- WebRTC Picture-in-Picture Helper -->
+  <script>
+    window.toggleWebPiP = async function() {
+      try {
+        if (document.pictureInPictureElement) {
+          await document.exitPictureInPicture();
+        } else {
+          // Cari elemen video yang aktif (dari LiveKit)
+          const videos = document.getElementsByTagName('video');
+          let targetVideo = null;
+          for (let i = 0; i < videos.length; i++) {
+            // Pilih video yang memiliki srcObject (aktif streaming)
+            if (videos[i].srcObject != null) {
+              targetVideo = videos[i];
+              break;
+            }
+          }
+          
+          if (targetVideo) {
+            await targetVideo.requestPictureInPicture();
+          } else {
+            console.warn('[Wasl PWA] Tidak ada elemen video aktif untuk mode PiP.');
+          }
+        }
+      } catch (error) {
+        console.error('[Wasl PWA] Gagal mengaktifkan PiP:', error);
+      }
+    };
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

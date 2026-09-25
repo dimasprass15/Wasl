@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:window_manager/window_manager.dart';
 import 'core/services/supabase_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
@@ -11,6 +14,10 @@ void main() async {
   // Inisialisasi Supabase & Theme Controller
   await SupabaseService.initialize();
   await ThemeController.initialize();
+
+  if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+    await windowManager.ensureInitialized();
+  }
 
   // Set clean system UI overlay style
   SystemChrome.setSystemUIOverlayStyle(

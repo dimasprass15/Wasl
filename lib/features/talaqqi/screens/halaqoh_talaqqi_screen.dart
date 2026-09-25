@@ -22,6 +22,7 @@ import '../widgets/interactive_drawing_canvas.dart';
 import '../widgets/interactive_pdf_viewer.dart';
 import '../widgets/mushaf_bottom_sheet.dart';
 import '../../teacher/widgets/share_class_modal.dart';
+import '../../../core/utils/pip_helper.dart';
 
 class HalaqohTalaqqiScreen extends StatefulWidget {
   final String guruName;
@@ -296,6 +297,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
   @override
   void initState() {
     super.initState();
+    PipHelper.setupAutoPip();
+    PipHelper.setupBackgroundService();
     _effectiveClassType = widget.classType;
     _effectiveOrgId = (widget.orgId != null && widget.orgId!.trim().isNotEmpty)
         ? widget.orgId!.trim()
@@ -401,6 +404,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
 
   @override
   void dispose() {
+    PipHelper.stopBackgroundService();
     _mushafScrollController.dispose();
     _scrollDebounceTimer?.cancel();
     _laserFadeTimer?.cancel();
@@ -6337,6 +6341,25 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
               ),
               const SizedBox(width: 6),
               Container(width: 1, height: 24, color: Colors.white24),
+              const SizedBox(width: 6),
+
+              const SizedBox(width: 6),
+              
+              // 4b. Tombol PiP (Picture in Picture)
+              Expanded(
+                child: _buildUniformControlButton(
+                  icon: Icons.picture_in_picture_alt_rounded,
+                  label: 'Mengambang',
+                  isActive: true,
+                  activeColor: AppColors.brandGold,
+                  activeGradient: const LinearGradient(
+                    colors: [Color(0xFF8B5CF6), Color(0xFFA78BFA)], // Purple gradient
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                  ),
+                  onTap: () => PipHelper.enterPipMode(),
+                ),
+              ),
               const SizedBox(width: 6),
 
               // 5. Tombol Akhiri / Keluar Kelas (Merah)
