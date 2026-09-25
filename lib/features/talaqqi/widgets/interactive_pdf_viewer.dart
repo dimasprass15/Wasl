@@ -67,18 +67,49 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   int _totalPages = 1;
   double? _baseZoom;
 
+  int _lastSyncTime = 0;
+
   @override
   void initState() {
     super.initState();
     _pdfController = PdfViewerController();
+    _pdfController.addListener(_onPdfControllerChanged);
     _currentPage = widget.syncState.currentPage;
+  }
+
+  @override
+  void dispose() {
+    _pdfController.removeListener(_onPdfControllerChanged);
+    super.dispose();
+  }
+
+  void _onPdfControllerChanged() {
+    if (!widget.isTeacher || !_pdfController.isReady) return;
+    
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastSyncTime < 300) return; // 300ms throttle
+    
+    final currentZoom = _pdfController.currentZoom;
+    final bZoom = _baseZoom ?? currentZoom;
+    if (bZoom <= 0) return;
+    
+    final zoomScale = currentZoom / bZoom;
+    final center = _pdfController.centerPosition;
+    
+    // Check if there's an actual change to prevent infinite loops
+    if ((widget.syncState.zoomScale - zoomScale).abs() > 0.02 ||
+        (widget.syncState.scrollRatioX - center.dx).abs() > 2.0 ||
+        (widget.syncState.scrollRatioY - center.dy).abs() > 2.0) {
+      _lastSyncTime = now;
+      _notifySync(zoom: zoomScale, sx: center.dx, sy: center.dy);
+    }
   }
 
   @override
   void didUpdateWidget(covariant InteractivePdfViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    // Jika murid menerima update halaman atau zoom dari ustadz
+    // Jika murid menerima update halaman atau zoom/scroll dari ustadz
     if (!widget.isTeacher) {
       if (widget.syncState.currentPage != oldWidget.syncState.currentPage) {
         if (_pdfController.isReady && _currentPage != widget.syncState.currentPage) {
@@ -88,12 +119,19 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           });
         }
       }
-      if ((widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.02) {
+      if ((widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.02 ||
+          (widget.syncState.scrollRatioX - oldWidget.syncState.scrollRatioX).abs() > 2.0 ||
+          (widget.syncState.scrollRatioY - oldWidget.syncState.scrollRatioY).abs() > 2.0) {
         if (_pdfController.isReady) {
           final bZoom = _baseZoom ?? _pdfController.currentZoom;
           final targetAbsoluteZoom = bZoom * widget.syncState.zoomScale;
+          
+          final targetCenter = (widget.syncState.scrollRatioX > 0 && widget.syncState.scrollRatioY > 0)
+              ? Offset(widget.syncState.scrollRatioX, widget.syncState.scrollRatioY)
+              : _pdfController.centerPosition;
+              
           _pdfController.setZoom(
-            _pdfController.centerPosition,
+            targetCenter,
             targetAbsoluteZoom,
           );
         }
@@ -476,8 +514,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                           final currentRel = _pdfController.currentZoom / bZoom;
                           final targetRel = (currentRel / 1.25).clamp(0.5, 5.0);
                           final targetAbs = bZoom * targetRel;
-                          _pdfController.setZoom(_pdfController.centerPosition, targetAbs);
-                          _notifySync(zoom: targetRel);
+                          final center = _pdfController.centerPosition;
+                          _pdfController.setZoom(center, targetAbs);
+                          _notifySync(zoom: targetRel, sx: center.dx, sy: center.dy);
                         },
                       ),
 
@@ -490,8 +529,9 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                           final currentRel = _pdfController.currentZoom / bZoom;
                           final targetRel = (currentRel * 1.25).clamp(0.5, 5.0);
                           final targetAbs = bZoom * targetRel;
-                          _pdfController.setZoom(_pdfController.centerPosition, targetAbs);
-                          _notifySync(zoom: targetRel);
+                          final center = _pdfController.centerPosition;
+                          _pdfController.setZoom(center, targetAbs);
+                          _notifySync(zoom: targetRel, sx: center.dx, sy: center.dy);
                         },
                       ),
                     ],
@@ -530,9 +570,13 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
               }
-              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
+              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95 || 
+                  widget.syncState.scrollRatioX > 0) {
                 final targetAbsoluteZoom = (_baseZoom ?? controller.currentZoom) * widget.syncState.zoomScale;
-                controller.setZoom(controller.centerPosition, targetAbsoluteZoom);
+                final targetCenter = (widget.syncState.scrollRatioX > 0 && widget.syncState.scrollRatioY > 0)
+                    ? Offset(widget.syncState.scrollRatioX, widget.syncState.scrollRatioY)
+                    : controller.centerPosition;
+                controller.setZoom(targetCenter, targetAbsoluteZoom);
               }
             }
           },
@@ -568,9 +612,13 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
               if (widget.syncState.currentPage > 1) {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
               }
-              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
+              if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95 || 
+                  widget.syncState.scrollRatioX > 0) {
                 final targetAbsoluteZoom = (_baseZoom ?? controller.currentZoom) * widget.syncState.zoomScale;
-                controller.setZoom(controller.centerPosition, targetAbsoluteZoom);
+                final targetCenter = (widget.syncState.scrollRatioX > 0 && widget.syncState.scrollRatioY > 0)
+                    ? Offset(widget.syncState.scrollRatioX, widget.syncState.scrollRatioY)
+                    : controller.centerPosition;
+                controller.setZoom(targetCenter, targetAbsoluteZoom);
               }
             }
           },
