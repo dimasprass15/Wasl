@@ -1206,8 +1206,13 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
               });
             }
 
-            if (data['is_live'] == false && !_isEndingSessionForAll && !widget.isGuru) {
-              _handleSessionEndedByTeacher(force: true);
+            if (data.containsKey('is_live') &&
+                data['is_live'] == false &&
+                !_isEndingSessionForAll &&
+                !widget.isGuru &&
+                !hasGuruInLivekit) {
+              final endedRoom = (data['room_name'] ?? '').toString();
+              _handleSessionEndedByTeacher(force: endedRoom.endsWith('_closed'));
             }
           }
         },
@@ -3155,6 +3160,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
     );
     _broadcastLivekitData({
       '_event': 'student_interaction',
+      'action': 'hand_raise',
+      'student_id': widget.santriName,
       'santri_name': widget.santriName,
       'hand_raised': _isHandRaised,
       'student_mic_on': _isMicOn,

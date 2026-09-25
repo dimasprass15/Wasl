@@ -2362,41 +2362,6 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
         return;
       }
 
-      // Private 1-on-1 Gating Check: Hanya 1 santri yang diperbolehkan di dalam kelas private
-      if (widget.classType == 'private' && !widget.isGuru) {
-        final existingSantri = room.remoteParticipants.values.where((p) {
-          final isSantri = p.identity.startsWith('santri') && p.identity != identity;
-          if (!isSantri) return false;
-          final pClean = p.name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-          final myClean = widget.santriName.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-          final isSame = pClean.isNotEmpty && pClean == myClean;
-          return !isSame;
-        }).toList();
-
-        if (existingSantri.isNotEmpty) {
-          final occName = existingSantri.first.name.isNotEmpty ? existingSantri.first.name : 'santri lain';
-          debugPrint('[Wasl Private Gating] Room is occupied by: $occName. Rejecting second student.');
-          await room.disconnect();
-          await room.dispose();
-          if (mounted) {
-            _showPrivateRoomOccupiedDialog(occName);
-          }
-          return;
-        }
-
-        // Tandai di database Supabase bahwa santri ini sedang menempati ruang private
-        SupabaseService.updateSessionOccupied(
-          orgId: effectiveOrgId,
-          isOccupied: true,
-          studentName: widget.santriName,
-        );
-
-        // Daftarkan presence Santri di WebSocket agar murid lain langsung tahu ruang terisi (<20ms)
-        SupabaseService.trackStudentPresence(
-          orgId: effectiveOrgId,
-          studentName: widget.santriName,
-        );
-      }
 
       if (!widget.isGuru) {
         final otherSantriCount = room.remoteParticipants.values
@@ -3106,6 +3071,8 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     );
     _broadcastLivekitData({
       '_event': 'student_interaction',
+      'action': 'hand_raise',
+      'student_id': widget.santriName,
       'santri_name': widget.santriName,
       'hand_raised': _isHandRaised,
       'student_mic_on': _isMicOn,
@@ -3601,75 +3568,6 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     return '$minutes:$seconds';
   }
 
-  void _showPrivateRoomOccupiedDialog(String studentName) {
-    if (!mounted) return;
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: const Color(0xFF0F172A),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(22),
-          side: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.3)),
-        ),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.lock_clock_rounded, color: Color(0xFFF59E0B), size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Sesi Privat Sedang Berlangsung',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
-          'Ustadz ${widget.guruName} saat ini sedang menyimak $studentName secara 1-on-1. Mohon menunggu giliran Anda hingga sesi santri sebelumnya selesai.',
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            color: Colors.white70,
-            height: 1.5,
-          ),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        actions: [
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.pop(dialogCtx);
-                Navigator.pop(context);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brandOceanic,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              child: Text(
-                'Kembali ke Beranda',
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   void _showHalaqohRoomFullDialog(int currentCount) {
     if (!mounted) return;
