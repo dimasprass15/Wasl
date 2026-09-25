@@ -1166,8 +1166,13 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
               });
             }
 
-            if (data['is_live'] == false && !_isEndingSessionForAll && !widget.isGuru) {
-              _handleSessionEndedByTeacher(force: true);
+            if (data.containsKey('is_live') &&
+                data['is_live'] == false &&
+                !_isEndingSessionForAll &&
+                !widget.isGuru &&
+                !hasGuruInLivekit) {
+              final endedRoom = (data['room_name'] ?? '').toString();
+              _handleSessionEndedByTeacher(force: endedRoom.endsWith('_closed'));
             }
           }
         },
@@ -2300,6 +2305,17 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
       final identity = widget.isGuru
           ? 'guru_${widget.guruName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}'
           : 'santri_${widget.santriName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
+
+      if (!widget.isGuru) {
+        final occupancy = await SupabaseService.fetchActiveSession(effectiveOrgId);
+        final dbCount = (occupancy?['active_student_count'] as num?)?.toInt() ?? 0;
+        if (dbCount >= _kHalaqohMaxSantri) {
+          if (mounted) {
+            _showHalaqohRoomFullDialog(dbCount);
+          }
+          return;
+        }
+      }
 
       Room? connectedRoom;
       for (final srv in servers) {

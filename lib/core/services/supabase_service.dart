@@ -260,13 +260,74 @@ class SupabaseService {
       '_event': eventType,
       ...payload,
     };
-    if (eventType == 'session_update' || eventType == 'mushaf_sync') {
+    if (eventType == 'session_update' || eventType == 'mushaf_sync' || eventType == 'session_spotlight') {
       _inMemorySessionCache[orgId] = {
         ...(_inMemorySessionCache[orgId] ?? {}),
         ...payload,
       };
     }
     _getEventController(orgId).add(eventMap);
+  }
+
+  static bool _isTruthyLive(dynamic value) {
+    if (value == true || value == 1) return true;
+    if (value is String) {
+      final v = value.trim().toLowerCase();
+      return v == 'true' || v == 't' || v == '1';
+    }
+    return false;
+  }
+
+  static bool _isTruthyFalse(dynamic value) {
+    if (value == false || value == 0) return true;
+    if (value is String) {
+      final v = value.trim().toLowerCase();
+      return v == 'false' || v == 'f' || v == '0';
+    }
+    return false;
+  }
+
+  /// Partial session_update (spotlight/occupancy) tidak boleh dianggap sesi ditutup.
+  static Map<String, dynamic> _normalizeIncomingSessionPayload(
+    String orgId,
+    Map<String, dynamic> incoming,
+  ) {
+    final cached = Map<String, dynamic>.from(_inMemorySessionCache[orgId] ?? {});
+    final merged = <String, dynamic>{
+      ...cached,
+      ...incoming,
+    };
+
+    final incomingRoom = (incoming['room_name'] ?? '').toString();
+    final incomingClosed = incomingRoom.endsWith('_closed');
+    final hasExplicitLive = incoming.containsKey('is_live') && incoming['is_live'] != null;
+    final hasExplicitRoom = incoming.containsKey('room_name') && incomingRoom.isNotEmpty;
+
+    final explicitlyEnded = incomingClosed || (hasExplicitLive && _isTruthyFalse(incoming['is_live']));
+    if (explicitlyEnded) {
+      final cType = (merged['class_type'] ?? cached['class_type'] ?? 'private').toString().toLowerCase() == 'halaqoh'
+          ? 'halaqoh'
+          : 'private';
+      merged['is_live'] = false;
+      merged['active_student_count'] = 0;
+      merged['active_student_name'] = '';
+      merged['room_name'] = incomingClosed ? incomingRoom : '${cType}_${orgId}_closed';
+    } else {
+      if (!hasExplicitLive) {
+        merged['is_live'] = cached['is_live'] ?? true;
+      } else {
+        merged['is_live'] = _isTruthyLive(incoming['is_live']);
+      }
+      if (!hasExplicitRoom) {
+        final cachedRoom = (cached['room_name'] ?? '').toString();
+        if (cachedRoom.isNotEmpty) {
+          merged['room_name'] = cachedRoom;
+        }
+      }
+    }
+
+    _inMemorySessionCache[orgId] = merged;
+    return merged;
   }
 
   static Future<RealtimeChannel?> _ensureChannel(String orgId) async {
@@ -287,30 +348,7 @@ class SupabaseService {
 
       ch
         .onBroadcast(event: 'session_update', callback: (payload) {
-          final data = Map<String, dynamic>.from(payload);
-          final roomName = (data['room_name'] ?? '').toString();
-          final isClosed = roomName.endsWith('_closed');
-          final isLive = (data['is_live'] == true) && !isClosed;
-          data['is_live'] = isLive;
-          final cType = (data['class_type'] ?? 'private').toString().toLowerCase() == 'halaqoh' ? 'halaqoh' : 'private';
-          if (!isLive) {
-            data['active_student_count'] = 0;
-            data['active_student_name'] = '';
-            data['room_name'] = '${cType}_${orgId}_closed';
-            _inMemorySessionCache[orgId] = {
-              ...(_inMemorySessionCache[orgId] ?? {}),
-              ...data,
-              'is_live': false,
-              'active_student_count': 0,
-              'active_student_name': '',
-              'room_name': '${cType}_${orgId}_closed',
-            };
-          } else {
-            _inMemorySessionCache[orgId] = {
-              ...(_inMemorySessionCache[orgId] ?? {}),
-              ...data,
-            };
-          }
+          final data = _normalizeIncomingSessionPayload(orgId, Map<String, dynamic>.from(payload));
           _emitRealtimeEvent(orgId, 'session_update', data);
         })
         .onBroadcast(event: 'mushaf_sync', callback: (payload) {
@@ -349,30 +387,7 @@ class SupabaseService {
           callback: (payload) {
             final newRecord = payload.newRecord;
             if (newRecord.isNotEmpty) {
-              final data = Map<String, dynamic>.from(newRecord);
-              final roomName = (data['room_name'] ?? '').toString();
-              final isClosed = roomName.endsWith('_closed');
-              final isLive = (data['is_live'] == true) && !isClosed;
-              data['is_live'] = isLive;
-              final cType = (data['class_type'] ?? 'private').toString().toLowerCase() == 'halaqoh' ? 'halaqoh' : 'private';
-              if (!isLive) {
-                data['active_student_count'] = 0;
-                data['active_student_name'] = '';
-                data['room_name'] = '${cType}_${orgId}_closed';
-                _inMemorySessionCache[orgId] = {
-                  ...(_inMemorySessionCache[orgId] ?? {}),
-                  ...data,
-                  'is_live': false,
-                  'active_student_count': 0,
-                  'active_student_name': '',
-                  'room_name': '${cType}_${orgId}_closed',
-                };
-              } else {
-                _inMemorySessionCache[orgId] = {
-                  ...(_inMemorySessionCache[orgId] ?? {}),
-                  ...data,
-                };
-              }
+              final data = _normalizeIncomingSessionPayload(orgId, Map<String, dynamic>.from(newRecord));
               _emitRealtimeEvent(orgId, 'session_update', data);
             }
           },
@@ -656,13 +671,13 @@ class SupabaseService {
     required String? spotlightedStudentId,
     required String? spotlightedStudentName,
   }) async {
-    final payload = {
+    final occupancy = <String, dynamic>{
       'spotlighted_student_id': spotlightedStudentId,
       'spotlighted_student_name': spotlightedStudentName,
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
-
-    _emitRealtimeEvent(orgId, 'session_spotlight', payload);
+    final merged = _normalizeIncomingSessionPayload(orgId, occupancy);
+    _emitRealtimeEvent(orgId, 'session_update', merged);
 
     if (_isInitialized && _client != null && orgId.isNotEmpty) {
       try {
@@ -680,7 +695,7 @@ class SupabaseService {
         if (channel != null) {
           await channel.sendBroadcastMessage(
             event: 'session_update',
-            payload: payload,
+            payload: merged,
           );
         }
       } catch (e) {
@@ -902,10 +917,12 @@ class SupabaseService {
           final roomName = (sessionMap['room_name'] ?? '').toString();
           final isClosed = roomName.endsWith('_closed');
           
-          if (isClosed || sessionMap['is_live'] != true) {
+          if (isClosed || _isTruthyFalse(sessionMap['is_live'])) {
             sessionMap['is_live'] = false;
             sessionMap['active_student_count'] = 0;
             sessionMap['active_student_name'] = '';
+          } else {
+            sessionMap['is_live'] = _isTruthyLive(sessionMap['is_live']) || sessionMap['is_live'] == true;
           }
 
           // Jika local cache menandai sesi sudah diakhiri dan update remote lebih lama dari local end,
@@ -973,6 +990,8 @@ class SupabaseService {
           case 'session_update':
             onSessionUpdate(data);
             break;
+          case 'session_spotlight':
+            break;
           case 'mushaf_sync':
             onMushafSync?.call(data);
             break;
@@ -992,7 +1011,9 @@ class SupabaseService {
             onMushafScrollSync?.call(data);
             break;
           default:
-            onSessionUpdate(data);
+            if (data.containsKey('is_live') || data.containsKey('room_name')) {
+              onSessionUpdate(data);
+            }
             break;
         }
         return;

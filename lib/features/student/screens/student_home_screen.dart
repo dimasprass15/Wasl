@@ -62,8 +62,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
   }
 
   bool _isSessionPayloadFresh(Map<String, dynamic> data) {
-    if (data['is_live'] != true) return false;
-    final roomName = (data['room_name'] ?? '').toString();
+    if (data.containsKey('is_live') && data['is_live'] != true) return false;
+    if (!data.containsKey('is_live') && !_isTeacherLive) return false;
+    final roomName = data.containsKey('room_name')
+        ? (data['room_name'] ?? '').toString()
+        : _activeRoomName;
     if (roomName.endsWith('_closed')) return false;
     return true;
   }
@@ -469,6 +472,18 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
+  static const int _kHalaqohMaxSantri = 10;
+
+  bool _isHalaqohSession(String classType, String halaqohName) {
+    return classType.toLowerCase() == 'halaqoh' ||
+        halaqohName.toLowerCase().contains('halaqoh');
+  }
+
+  bool _isHalaqohFull() {
+    return _isHalaqohSession(_activeClassType, _activeHalaqohName) &&
+        _activeStudentCount >= _kHalaqohMaxSantri;
+  }
+
   void _showRoomOccupiedInfo() {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
@@ -535,6 +550,72 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     );
   }
 
+  void _showHalaqohFullInfo() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.3)),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.groups_rounded, color: Color(0xFFF59E0B), size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Kelas Halaqoh Penuh',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white : AppColors.brandDarkNavy,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Kelas Ustadz $_activeTeacherName sudah mencapai batas $_kHalaqohMaxSantri santri (total 11 orang termasuk ustadz). Mohon menunggu hingga ada kursi kosong.',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 13,
+            color: isDark ? Colors.white70 : AppColors.textSecondary,
+            height: 1.5,
+          ),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        actions: [
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () => Navigator.pop(dialogCtx),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.brandOceanic,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              child: Text(
+                'Baik, Saya Menunggu',
+                style: GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _toggleJoinSession() async {
     if (!_isTeacherLive) return;
 
@@ -548,6 +629,23 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
     if (isPrivateOccupied) {
       _showRoomOccupiedInfo();
       return;
+    }
+
+    if (isHalaqoh) {
+      int liveCount = _activeStudentCount;
+      try {
+        final latest = await SupabaseService.fetchActiveSession(_orgId);
+        if (latest != null) {
+          liveCount = (latest['active_student_count'] as num?)?.toInt() ?? liveCount;
+          if (mounted && liveCount != _activeStudentCount) {
+            setState(() => _activeStudentCount = liveCount);
+          }
+        }
+      } catch (_) {}
+      if (liveCount >= _kHalaqohMaxSantri) {
+        if (mounted) _showHalaqohFullInfo();
+        return;
+      }
     }
 
     String effectiveRoom = _activeRoomName;
@@ -892,6 +990,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                               _activeStudentCount > 0 &&
                               _activeStudentName.trim().isNotEmpty &&
                               !_isNameMatching(_activeStudentName, _displayName);
+                          final isHalaqohFull = _isHalaqohFull();
+                          final isJoinLocked = isPrivateOccupied || isHalaqohFull;
 
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -906,7 +1006,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                           padding: const EdgeInsets.all(8),
                                           decoration: BoxDecoration(
                                             color: _isTeacherLive
-                                                ? (isPrivateOccupied
+                                                ? (isJoinLocked
                                                     ? const Color(0xFFF59E0B).withValues(alpha: 0.2)
                                                     : AppColors.liveIndicator.withValues(alpha: 0.2))
                                                 : Colors.white.withValues(alpha: 0.1),
@@ -914,12 +1014,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                           ),
                                           child: Icon(
                                             _isTeacherLive
-                                                ? (isPrivateOccupied
+                                                ? (isJoinLocked
                                                     ? Icons.lock_clock_rounded
                                                     : Icons.sensors_rounded)
                                                 : Icons.sensors_off_rounded,
                                             color: _isTeacherLive
-                                                ? (isPrivateOccupied
+                                                ? (isJoinLocked
                                                     ? const Color(0xFFF59E0B)
                                                     : AppColors.liveIndicator)
                                                 : Colors.white60,
@@ -935,14 +1035,16 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                                 _isTeacherLive
                                                     ? (isPrivateOccupied
                                                         ? 'SESI PRIVAT TERISI'
-                                                        : 'USTADZ SEDANG LIVE')
+                                                        : (isHalaqohFull
+                                                            ? 'KELAS HALAQOH PENUH'
+                                                            : 'USTADZ SEDANG LIVE'))
                                                     : 'BELUM ADA SESI AKTIF',
                                                 style: GoogleFonts.plusJakartaSans(
                                                   fontSize: 10.5,
                                                   fontWeight: FontWeight.w800,
                                                   letterSpacing: 0.8,
                                                   color: _isTeacherLive
-                                                      ? (isPrivateOccupied
+                                                      ? (isJoinLocked
                                                           ? const Color(0xFFF59E0B)
                                                           : AppColors.liveIndicator)
                                                       : Colors.white60,
@@ -952,9 +1054,11 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                                 _isTeacherLive
                                                     ? (isPrivateOccupied
                                                         ? 'Ustadz bersama $_activeStudentName'
-                                                        : (_activeTeacherName.isNotEmpty
-                                                            ? '$_activeTeacherName ($currentClassName)'
-                                                            : currentClassName))
+                                                        : (isHalaqohFull
+                                                            ? '$_kHalaqohMaxSantri/$_kHalaqohMaxSantri santri sudah masuk'
+                                                            : (_activeTeacherName.isNotEmpty
+                                                                ? '$_activeTeacherName ($currentClassName)'
+                                                                : currentClassName)))
                                                     : 'Menunggu Ustadz...',
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
@@ -978,14 +1082,14 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                         horizontal: 8, vertical: 4),
                                     decoration: BoxDecoration(
                                       color: _isTeacherLive
-                                          ? (isPrivateOccupied
+                                          ? (isJoinLocked
                                               ? const Color(0xFFF59E0B).withValues(alpha: 0.2)
                                               : AppColors.brandMint.withValues(alpha: 0.15))
                                           : Colors.white.withValues(alpha: 0.08),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
                                         color: _isTeacherLive
-                                          ? (isPrivateOccupied
+                                          ? (isJoinLocked
                                               ? const Color(0xFFF59E0B).withValues(alpha: 0.5)
                                               : AppColors.brandMint.withValues(alpha: 0.35))
                                           : Colors.white.withValues(alpha: 0.15),
@@ -993,13 +1097,15 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                     ),
                                     child: Text(
                                       _isTeacherLive
-                                          ? (isPrivateOccupied ? 'Sesi Terisi' : currentClassName)
+                                          ? (isPrivateOccupied
+                                              ? 'Sesi Terisi'
+                                              : (isHalaqohFull ? 'Penuh 10/10' : currentClassName))
                                           : 'Offline',
                                       style: GoogleFonts.plusJakartaSans(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                         color: _isTeacherLive
-                                            ? (isPrivateOccupied ? const Color(0xFFFBBF24) : AppColors.brandMint)
+                                            ? (isJoinLocked ? const Color(0xFFFBBF24) : AppColors.brandMint)
                                             : Colors.white60,
                                       ),
                                     ),
@@ -1016,12 +1122,12 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                   onPressed: _isTeacherLive ? _toggleJoinSession : null,
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: _isTeacherLive
-                                        ? (isPrivateOccupied
+                                        ? (isJoinLocked
                                             ? const Color(0xFFD97706)
                                             : AppColors.brandMint)
                                         : Colors.white.withValues(alpha: 0.08),
                                     foregroundColor: _isTeacherLive
-                                        ? (isPrivateOccupied
+                                        ? (isJoinLocked
                                             ? Colors.white
                                             : AppColors.brandDarkNavy)
                                         : Colors.white38,
@@ -1045,13 +1151,13 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                     children: [
                                       Icon(
                                         _isTeacherLive
-                                            ? (isPrivateOccupied
+                                            ? (isJoinLocked
                                                 ? Icons.lock_clock_rounded
                                                 : Icons.meeting_room_rounded)
                                             : Icons.hourglass_top_rounded,
                                         size: 20,
                                         color: _isTeacherLive
-                                            ? (isPrivateOccupied
+                                            ? (isJoinLocked
                                                 ? Colors.white
                                                 : AppColors.brandDarkNavy)
                                             : Colors.white38,
@@ -1062,7 +1168,9 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                           _isTeacherLive
                                               ? (isPrivateOccupied
                                                   ? 'Sesi Privat Sedang Berlangsung'
-                                                  : 'Masuk $currentClassName')
+                                                  : (isHalaqohFull
+                                                      ? 'Kelas Halaqoh Penuh'
+                                                      : 'Masuk $currentClassName'))
                                               : 'Menunggu Ustadz...',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
@@ -1073,7 +1181,7 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
                                                 : FontWeight.w600,
                                             letterSpacing: 0.2,
                                             color: _isTeacherLive
-                                                ? (isPrivateOccupied
+                                                ? (isJoinLocked
                                                     ? Colors.white
                                                     : AppColors.brandDarkNavy)
                                                 : Colors.white38,
