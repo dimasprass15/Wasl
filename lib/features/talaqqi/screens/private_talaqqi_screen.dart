@@ -255,8 +255,8 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
           !liveRoom.endsWith('_closed');
       if (isLive) {
         _effectiveRoomName = liveRoom;
-        _resumedStudentCount = (active?['active_student_count'] as num?)?.toInt() ?? 0;
-        _resumedStudentName = (active?['active_student_name'] ?? '').toString().trim();
+        _resumedStudentCount = (active['active_student_count'] as num?)?.toInt() ?? 0;
+        _resumedStudentName = (active['active_student_name'] ?? '').toString().trim();
       } else {
         if (_currentSessionId.isEmpty) {
           _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);

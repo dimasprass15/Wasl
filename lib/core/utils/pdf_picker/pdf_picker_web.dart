@@ -1,7 +1,6 @@
-// ignore_for_file: avoid_web_libraries_in_flutter
 import 'dart:async';
-import 'dart:html' as html;
-import 'dart:typed_data';
+import 'dart:js_interop';
+import 'package:web/web.dart' as web;
 import 'pdf_picker.dart';
 
 PdfPickerBase getPdfPicker() => PdfPickerWeb();
@@ -14,7 +13,8 @@ class PdfPickerWeb implements PdfPickerBase {
     // Dalam mode PWA Standalone (iOS / Android), elemen input TIDAK boleh 'display: none'
     // karena browser security policy akan memblokir dialog pemilihan file.
     // Gunakan position fixed off-screen dengan opacity 0.
-    final input = html.FileUploadInputElement()
+    final input = web.document.createElement('input') as web.HTMLInputElement
+      ..type = 'file'
       ..accept = '.pdf,application/pdf'
       ..style.position = 'fixed'
       ..style.top = '-9999px'
@@ -22,7 +22,7 @@ class PdfPickerWeb implements PdfPickerBase {
       ..style.opacity = '0'
       ..style.pointerEvents = 'none';
 
-    html.document.body?.append(input);
+    web.document.body?.append(input);
 
     StreamSubscription? changeSub;
     StreamSubscription? focusSub;
@@ -33,37 +33,26 @@ class PdfPickerWeb implements PdfPickerBase {
       input.remove();
     }
 
-    changeSub = input.onChange.listen((event) {
+    changeSub = web.EventStreamProviders.changeEvent.forTarget(input).listen((event) {
       final files = input.files;
-      if (files == null || files.isEmpty) {
+      if (files == null || files.length == 0) {
         cleanup();
         if (!completer.isCompleted) completer.complete(null);
         return;
       }
 
-      final file = files[0];
-      final reader = html.FileReader();
+      final file = files.item(0)!;
+      final reader = web.FileReader();
 
-      reader.onLoadEnd.listen((_) {
+      web.EventStreamProviders.loadEndEvent.forTarget(reader).listen((_) {
         try {
           final result = reader.result;
-          if (result is Uint8List) {
+          if (result != null) {
+            final jsBuffer = result as JSArrayBuffer;
             completer.complete(PickedPdfFile(
               name: file.name,
               size: file.size,
-              bytes: result,
-            ));
-          } else if (result is ByteBuffer) {
-            completer.complete(PickedPdfFile(
-              name: file.name,
-              size: file.size,
-              bytes: Uint8List.view(result),
-            ));
-          } else if (result is List<int>) {
-            completer.complete(PickedPdfFile(
-              name: file.name,
-              size: file.size,
-              bytes: Uint8List.fromList(result),
+              bytes: jsBuffer.toDart.asUint8List(),
             ));
           } else {
             completer.complete(null);
@@ -75,7 +64,7 @@ class PdfPickerWeb implements PdfPickerBase {
         }
       });
 
-      reader.onError.listen((_) {
+      web.EventStreamProviders.errorEvent.forTarget(reader).listen((_) {
         cleanup();
         if (!completer.isCompleted) completer.complete(null);
       });
@@ -84,9 +73,9 @@ class PdfPickerWeb implements PdfPickerBase {
     });
 
     // Deteksi jika user menutup dialog file tanpa memilih file di browser/PWA
-    focusSub = html.window.onFocus.listen((_) {
+    focusSub = web.EventStreamProviders.focusEvent.forTarget(web.window).listen((_) {
       Future.delayed(const Duration(seconds: 1), () {
-        if (!completer.isCompleted && (input.files == null || input.files!.isEmpty)) {
+        if (!completer.isCompleted && (input.files == null || input.files!.length == 0)) {
           cleanup();
           completer.complete(null);
         }
