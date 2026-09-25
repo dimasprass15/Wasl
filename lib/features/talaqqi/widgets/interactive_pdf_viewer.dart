@@ -65,6 +65,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
   late PdfViewerController _pdfController;
   int _currentPage = 1;
   int _totalPages = 1;
+  double? _baseZoom;
 
   @override
   void initState() {
@@ -89,9 +90,11 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
       }
       if ((widget.syncState.zoomScale - oldWidget.syncState.zoomScale).abs() > 0.02) {
         if (_pdfController.isReady) {
+          final bZoom = _baseZoom ?? _pdfController.currentZoom;
+          final targetAbsoluteZoom = bZoom * widget.syncState.zoomScale;
           _pdfController.setZoom(
             _pdfController.centerPosition,
-            widget.syncState.zoomScale,
+            targetAbsoluteZoom,
           );
         }
       }
@@ -469,9 +472,12 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         icon: const Icon(Icons.zoom_out, color: Colors.white70, size: 20),
                         tooltip: 'Perkecil',
                         onPressed: () {
-                          final targetZoom = (_pdfController.currentZoom / 1.25).clamp(0.8, 3.5);
-                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                          _notifySync(zoom: targetZoom);
+                          final bZoom = _baseZoom ?? 1.0;
+                          final currentRel = _pdfController.currentZoom / bZoom;
+                          final targetRel = (currentRel / 1.25).clamp(0.5, 5.0);
+                          final targetAbs = bZoom * targetRel;
+                          _pdfController.setZoom(_pdfController.centerPosition, targetAbs);
+                          _notifySync(zoom: targetRel);
                         },
                       ),
 
@@ -480,9 +486,12 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                         icon: const Icon(Icons.zoom_in, color: Colors.white, size: 20),
                         tooltip: 'Perbesar',
                         onPressed: () {
-                          final targetZoom = (_pdfController.currentZoom * 1.25).clamp(0.8, 3.5);
-                          _pdfController.setZoom(_pdfController.centerPosition, targetZoom);
-                          _notifySync(zoom: targetZoom);
+                          final bZoom = _baseZoom ?? 1.0;
+                          final currentRel = _pdfController.currentZoom / bZoom;
+                          final targetRel = (currentRel * 1.25).clamp(0.5, 5.0);
+                          final targetAbs = bZoom * targetRel;
+                          _pdfController.setZoom(_pdfController.centerPosition, targetAbs);
+                          _notifySync(zoom: targetRel);
                         },
                       ),
                     ],
@@ -513,6 +522,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
+              _baseZoom = controller.currentZoom;
             });
             if (widget.isTeacher) {
               _notifySync(page: _currentPage);
@@ -521,7 +531,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
               }
               if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
-                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
+                final targetAbsoluteZoom = (_baseZoom ?? controller.currentZoom) * widget.syncState.zoomScale;
+                controller.setZoom(controller.centerPosition, targetAbsoluteZoom);
               }
             }
           },
@@ -549,6 +560,7 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
           onViewerReady: (document, controller) {
             setState(() {
               _totalPages = document.pages.length;
+              _baseZoom = controller.currentZoom;
             });
             if (widget.isTeacher) {
               _notifySync(page: _currentPage);
@@ -557,7 +569,8 @@ class _InteractivePdfViewerState extends State<InteractivePdfViewer> {
                 controller.goToPage(pageNumber: widget.syncState.currentPage);
               }
               if (widget.syncState.zoomScale > 1.05 || widget.syncState.zoomScale < 0.95) {
-                controller.setZoom(controller.centerPosition, widget.syncState.zoomScale);
+                final targetAbsoluteZoom = (_baseZoom ?? controller.currentZoom) * widget.syncState.zoomScale;
+                controller.setZoom(controller.centerPosition, targetAbsoluteZoom);
               }
             }
           },
