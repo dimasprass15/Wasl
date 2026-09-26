@@ -9,8 +9,10 @@ import '../../../core/widgets/theme_toggle_button.dart';
 import '../../student/screens/student_home_screen.dart';
 import '../../teacher/screens/teacher_home_screen.dart';
 import '../../talaqqi/screens/talaqqi_screen_router.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../application/providers/auth_controller.dart';
 
-class ActivationScreen extends StatefulWidget {
+class ActivationScreen extends ConsumerStatefulWidget {
   final String? pendingOrgId;
   final String? pendingClassType;
 
@@ -21,15 +23,13 @@ class ActivationScreen extends StatefulWidget {
   });
 
   @override
-  State<ActivationScreen> createState() => _ActivationScreenState();
+  ConsumerState<ActivationScreen> createState() => _ActivationScreenState();
 }
 
-class _ActivationScreenState extends State<ActivationScreen> {
+class _ActivationScreenState extends ConsumerState<ActivationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _codeController = TextEditingController();
-
-  bool _isLoading = false;
 
   @override
   void initState() {
@@ -51,43 +51,20 @@ class _ActivationScreenState extends State<ActivationScreen> {
   void _handleActivation() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isLoading = true);
+    final code = _codeController.text;
+    final name = _nameController.text;
 
-    final code = _codeController.text.trim().toUpperCase();
-    final name = _nameController.text.trim();
-
-    Map<String, dynamic> result;
-    if (code.startsWith('GURU-') || code.contains('UST') || code.contains('TEACHER')) {
-      result = await SupabaseService.activateTeacher(
-        teacherCode: code,
-        displayName: name,
-      );
-    } else if (code.startsWith('SANTRI-') || code.contains('STUDENT')) {
-      result = await SupabaseService.registerStudent(
-        studentCode: code,
-        displayName: name,
-      );
-    } else {
-      // Auto-detect code against Supabase database
-      result = await SupabaseService.activateTeacher(
-        teacherCode: code,
-        displayName: name,
-      );
-      if (result['success'] != true) {
-        final studentResult = await SupabaseService.registerStudent(
-          studentCode: code,
-          displayName: name,
-        );
-        if (studentResult['success'] == true) {
-          result = studentResult;
-        }
-      }
-    }
+    final success = await ref.read(authControllerProvider.notifier).activate(
+      code: code,
+      name: name,
+    );
 
     if (!mounted) return;
-    setState(() => _isLoading = false);
 
-    if (result['success'] == true) {
+    final authState = ref.read(authControllerProvider);
+
+    if (success && authState.successData != null) {
+      final result = authState.successData!;
       final isTeacher = result['role'] == 'ustadz';
       final orgName = result['org_name'] ?? 'Lembaga Wasl';
       final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -228,7 +205,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  result['message'] ?? 'Kode aktivasi tidak valid atau tidak terdaftar.',
+                  authState.errorMessage ?? 'Kode aktivasi tidak valid atau tidak terdaftar.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -434,6 +411,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isLoading = ref.watch(authControllerProvider).isLoading;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final horizontalPadding = context.responsiveValue<double>(
@@ -870,7 +848,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: InkWell(
-                            onTap: _isLoading ? null : _handleActivation,
+                            onTap: isLoading ? null : _handleActivation,
                             borderRadius: BorderRadius.circular(14),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 15),
@@ -887,7 +865,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                                 ],
                               ),
                               child: Center(
-                                child: _isLoading
+                                child: isLoading
                                     ? const SizedBox(
                                         width: 22,
                                         height: 22,
