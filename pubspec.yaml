@@ -28,6 +28,8 @@ dependencies:
   web: ^1.1.1
   window_manager: ^0.5.2
   simple_pip_mode: ^1.1.0
+  flutter_riverpod: ^3.3.2
+  riverpod_annotation: ^4.0.3
 
 dev_dependencies:
   flutter_test:

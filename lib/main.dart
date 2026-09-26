@@ -7,6 +7,7 @@ import 'core/services/supabase_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/splash/splash_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,7 +30,7 @@ void main() async {
     ),
   );
 
-  runApp(const WaslApp());
+  runApp(const ProviderScope(child: WaslApp()));
 }
 
 class WaslApp extends StatelessWidget {
