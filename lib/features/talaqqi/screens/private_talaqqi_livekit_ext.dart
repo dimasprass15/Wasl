@@ -1097,10 +1097,7 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
           _remoteConnectionQuality = p.connectionQuality;
           if (p.name.isNotEmpty) _remoteGuruName = p.name;
           for (final pub in p.videoTrackPublications) {
-            try {
-              if (!pub.subscribed) await pub.subscribe();
-            } catch (_) {}
-            if (pub.track is VideoTrack) {
+            if (pub.subscribed && pub.track is VideoTrack) {
               _remoteVideoTrack = pub.track as VideoTrack;
               _isRemoteGuruCameraOn = true;
             }

@@ -10,16 +10,8 @@ extension _PrivateTalaqqiScreenVideoGrid on _PrivateTalaqqiScreenState {
       found = true;
       final sName = p.name.isNotEmpty ? p.name : 'Santri';
       _markPrivateSantriPresent(rawId: p.identity, name: sName);
-      for (final pub in [...p.videoTrackPublications, ...p.audioTrackPublications]) {
-        try {
-          if (!pub.subscribed) {
-            await pub.subscribe();
-          }
-        } catch (_) {}
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 250));
       for (final pub in p.videoTrackPublications) {
-        if (pub.track is VideoTrack) {
+        if (pub.subscribed && pub.track is VideoTrack) {
           _remoteVideoTrack = pub.track as VideoTrack;
           _isRemoteSantriCameraOn = true;
         }
