@@ -1173,6 +1173,7 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
               await SupabaseService.updateSessionOccupied(
                 orgId: _effectiveOrgId,
                 isOccupied: false,
+                studentName: '',
               );
             }
           }());
