@@ -56,9 +56,23 @@ serve(async (req) => {
     if (action === 'start_class') {
       if (!guruName) throw new Error('guruName wajib diisi');
 
-      const sessionId = crypto.randomUUID().replace(/-/g, '').substring(0, 8);
-      const prefix = classType === 'private' ? 'private' : 'halaqoh';
-      const roomName = `${prefix}_${orgId}_${sessionId}`;
+      let roomName = '';
+
+      const { data: existingSession } = await supabaseClient
+        .from('talaqqi_sessions')
+        .select('room_name, is_live')
+        .eq('org_id', orgId)
+        .eq('class_type', classType || 'halaqoh')
+        .eq('is_live', true)
+        .maybeSingle();
+
+      if (existingSession && existingSession.is_live && existingSession.room_name) {
+        roomName = existingSession.room_name;
+      } else {
+        const sessionId = crypto.randomUUID().replace(/-/g, '').substring(0, 8);
+        const prefix = classType === 'private' ? 'private' : 'halaqoh';
+        roomName = `${prefix}_${orgId}_${sessionId}`;
+      }
 
       const { data: sessionData, error: sessionError } = await supabaseClient
         .from('talaqqi_sessions')
