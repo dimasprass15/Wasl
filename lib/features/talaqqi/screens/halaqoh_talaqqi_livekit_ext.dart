@@ -778,34 +778,10 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
             return;
           }
 
-          if (event.publication.kind == TrackType.VIDEO && mounted) {
-            setState(() {
-              final isSantri = event.participant.identity.startsWith('santri');
-              final isGuru = event.participant.identity.startsWith('guru') || (!isSantri);
-              if (isGuru) {
-                _isRemoteGuruCameraOn = false;
-                _remoteVideoTrack = null;
-              } else if (isSantri) {
-                final sName = event.participant.name;
-                final sId = event.participant.identity;
-                if (_isSpotlightedParticipant(sId, sName)) {
-                  _isRemoteSantriCameraOn = false;
-                  if (widget.isGuru) {
-                    _remoteVideoTrack = null;
-                  }
-                }
-              }
-              final pKey = _normalizeParticipantKey(event.participant.identity);
-              final pNameKey = _normalizeParticipantKey(event.participant.name);
-              for (final p in _halaqohRoster.values) {
-                final itemKey = _normalizeParticipantKey(p.id);
-                final itemNameKey = _normalizeParticipantKey(p.name);
-                if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
-                  p.isCameraOn = false;
-                }
-              }
-            });
-          }
+          // Catatan: Abaikan TrackUnpublishedEvent untuk remote participant di Flutter Web.
+          // Event ini bisa ter-trigger secara keliru oleh WebRTC adaptive streaming saat 
+          // bandwidth drop. Penutupan kamera secara riil dan UI state ditangani sepenuhnya
+          // lewat DataChannel event 'camera_toggle'.
         })
         ..on<ParticipantConnectedEvent>((event) {
           if (mounted) {
