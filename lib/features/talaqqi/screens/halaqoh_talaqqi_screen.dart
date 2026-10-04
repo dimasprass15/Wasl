@@ -117,6 +117,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
   bool _isCameraLoading = false;
   ConnectionQuality _localConnectionQuality = ConnectionQuality.unknown;
   ConnectionQuality _remoteConnectionQuality = ConnectionQuality.unknown;
+  DateTime? _lastPoorNetworkWarning;
 
   // Mushaf Talaqqi, Papan Tulis & Modul PDF Mode
   bool _isMushafOpen = false;

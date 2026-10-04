@@ -98,6 +98,7 @@ class _PrivateTalaqqiScreenState extends State<PrivateTalaqqiScreen> {
   final GlobalKey _studentVideoKey = GlobalKey(debugLabel: 'student_video_key');
 
   Timer? _privateOccupancyUnlockTimer;
+  DateTime? _lastPoorNetworkWarning;
 
   Completer<String>? _privateRoomReady;
   int _resumedStudentCount = 0;

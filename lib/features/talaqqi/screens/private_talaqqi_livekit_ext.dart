@@ -1013,6 +1013,79 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
               }
             });
           }
+        })
+        ..on<ParticipantConnectionQualityUpdatedEvent>((event) {
+          if (mounted) {
+            final isLocal = event.participant is LocalParticipant || 
+                (room.localParticipant != null && event.participant.identity == room.localParticipant!.identity);
+            
+            final quality = event.connectionQuality;
+            final isPoor = quality == ConnectionQuality.poor || quality == ConnectionQuality.lost;
+            
+            if (isLocal) {
+              setState(() { _localConnectionQuality = quality; });
+              if (isPoor && _isCameraOn) {
+                final now = DateTime.now();
+                if (_lastPoorNetworkWarning == null || now.difference(_lastPoorNetworkWarning!).inSeconds > 30) {
+                  _lastPoorNetworkWarning = now;
+                  unawaited(_toggleCamera().then((_) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Row(
+                            children: [
+                              const Icon(Icons.signal_cellular_connected_no_internet_4_bar, color: Colors.white, size: 20),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Sinyal Anda melemah. Kamera Anda dimatikan otomatis untuk menstabilkan suara.',
+                                  style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                          duration: const Duration(seconds: 4),
+                          behavior: SnackBarBehavior.floating,
+                          backgroundColor: Colors.orange.shade800,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      );
+                    }
+                  }));
+                }
+              }
+            } else {
+              setState(() { _remoteConnectionQuality = quality; });
+              if (isPoor) {
+                final now = DateTime.now();
+                if (_lastPoorNetworkWarning == null || now.difference(_lastPoorNetworkWarning!).inSeconds > 30) {
+                  _lastPoorNetworkWarning = now;
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Row(
+                        children: [
+                          const Icon(Icons.signal_cellular_connected_no_internet_4_bar, color: Colors.white, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Sinyal lawan bicara melemah. Kamera ditutup otomatis agar suara tilawah tetap stabil.',
+                              style: GoogleFonts.plusJakartaSans(fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                      duration: const Duration(seconds: 4),
+                      behavior: SnackBarBehavior.floating,
+                      backgroundColor: Colors.orange.shade800,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  );
+                }
+              }
+            }
+          }
         });
 
       // Periksa peserta & track yang mungkin sudah ada di room saat kita bergabung
