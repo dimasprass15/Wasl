@@ -156,7 +156,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
           setState(() {
             _isRemoteGuruLive = false;
             _isRemoteGuruCameraOn = false;
-            _remoteVideoTrack = null;
+            // JANGAN set _remoteVideoTrack = null agar saat reconnect tidak perlu re-render VideoTrackRenderer
             _isTeacherReconnecting = true;
             _teacherDisconnectedSeconds = (diff / 1000).floor();
           });

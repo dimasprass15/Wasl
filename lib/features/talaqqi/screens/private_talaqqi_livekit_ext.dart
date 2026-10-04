@@ -761,6 +761,9 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
           }
         })
         ..on<TrackUnsubscribedEvent>((event) {
+          // Jangan men-null-kan _remoteVideoTrack di sini karena adaptive stream
+          // WebRTC sering unsubscribe sementara (flicker).
+          /*
           if (mounted) {
             setState(() {
               if (event.track == _remoteVideoTrack) {
@@ -768,6 +771,7 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
               }
             });
           }
+          */
         })
         ..on<TrackMutedEvent>((event) {
           final isLocal = event.participant is LocalParticipant ||

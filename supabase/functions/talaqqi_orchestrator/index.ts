@@ -64,6 +64,7 @@ serve(async (req) => {
         .eq('org_id', orgId)
         .eq('class_type', classType || 'halaqoh')
         .eq('is_live', true)
+        .limit(1)
         .maybeSingle();
 
       if (existingSession && existingSession.is_live && existingSession.room_name) {
@@ -131,7 +132,8 @@ serve(async (req) => {
         .eq('org_id', orgId)
         .eq('class_type', classType || 'halaqoh')
         .eq('is_live', true)
-        .single();
+        .limit(1)
+        .maybeSingle();
         
       if (sessionError || !sessionData || !sessionData.is_live) {
         return new Response(
