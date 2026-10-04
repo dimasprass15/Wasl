@@ -31,6 +31,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            ndk {
+                // Skip unused native ABIs (WebRTC/LiveKit + PDF) during flutter run.
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

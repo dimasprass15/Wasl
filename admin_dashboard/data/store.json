@@ -27,12 +27,25 @@
       "updated_at": "2026-09-20T04:07:59.80797+00:00"
     },
     {
+      "id": "2b137853-135a-4294-80ea-55aed31be45e",
+      "name": "Server Utama Idcloudhost",
+      "livekit_url": "wss://meet.getwasl.my.id",
+      "livekit_api_key": "APIPbmjafFsgFFQ",
+      "livekit_api_secret": "8w9koCJaxYVIQTS299x4pK6oNtzL4wIuli6BKFflIXE",
+      "is_primary": true,
+      "priority": 1,
+      "status": "online",
+      "max_capacity": 3,
+      "created_at": "2026-10-02T07:13:22.833807+00:00",
+      "updated_at": "2026-10-02T07:13:22.833807+00:00"
+    },
+    {
       "id": "1a200893-70a9-45ec-8a3a-749d70916d21",
       "name": "VPS Cluster - Singapore 1  (For Trial)",
       "livekit_url": "wss://waslapp-q3ms9266.livekit.cloud",
       "livekit_api_key": "API3VTypiDxqVns",
       "livekit_api_secret": "yb4OICnsft1kYuV0N6ObUS49ffysY3U0fiLsb7KXKQIB",
-      "is_primary": true,
+      "is_primary": false,
       "priority": 1,
       "status": "online",
       "max_capacity": 1,
@@ -42,136 +55,33 @@
   ],
   "batches": [
     {
-      "id": "b0428e2c-645e-401a-a1c2-9d352a6f8ff5",
-      "batch_name": "Wasl 3 - Personal Trial",
-      "package_type": "trial_3_days",
-      "primary_server_id": "1a200893-70a9-45ec-8a3a-749d70916d21",
-      "max_slots": 1,
+      "id": "f5e8e238-78f0-4722-a7df-96c0e42a6f97",
+      "batch_name": "Personal Batch 1",
+      "package_type": "personal",
+      "primary_server_id": "2b137853-135a-4294-80ea-55aed31be45e",
+      "max_slots": 3,
       "is_open": true,
-      "created_at": "2026-09-21T12:41:35.67762+00:00"
-    },
-    {
-      "id": "dc74fb3b-07eb-4cb9-b583-6591586c29ac",
-      "batch_name": "Wasl 2 - Personal Trial",
-      "package_type": "trial_3_days",
-      "primary_server_id": "87d18447-e3a1-476e-ac15-9f63a9cad9de",
-      "max_slots": 1,
-      "is_open": true,
-      "created_at": "2026-09-20T04:08:14.251508+00:00"
-    },
-    {
-      "id": "d229d063-3571-48f6-b7bb-9da33533395a",
-      "batch_name": "Wasl 1 - Personal Trial",
-      "package_type": "trial_3_days",
-      "primary_server_id": "ad310207-ed16-48c4-8d57-0e2101814387",
-      "max_slots": 1,
-      "is_open": true,
-      "created_at": "2026-09-20T03:52:51.953187+00:00"
-    },
-    {
-      "id": "3804a1e2-e16a-4dc8-b5e2-d38bbbc13955",
-      "batch_name": "Wasl 1 - Personal",
-      "package_type": "trial_3_days",
-      "primary_server_id": "1a200893-70a9-45ec-8a3a-749d70916d21",
-      "max_slots": 1,
-      "is_open": true,
-      "created_at": "2026-09-19T15:49:49.315579+00:00"
+      "created_at": "2026-10-02T07:14:26.520404+00:00"
     }
   ],
   "organizations": [
     {
-      "id": "e28471b7-f5e5-4c6f-a25e-8ef8da02c9be",
-      "batch_id": "3804a1e2-e16a-4dc8-b5e2-d38bbbc13955",
+      "id": "f42e747e-af76-4469-8ada-380720677c48",
+      "batch_id": "f5e8e238-78f0-4722-a7df-96c0e42a6f97",
       "name": "Abu Salahuddin",
       "org_type": "personal",
       "package_type": "personal",
-      "pic_name": "Dimas",
+      "pic_name": "Adimas",
       "pic_phone": "-",
       "max_teachers": 1,
-      "expired_at": "2026-10-26T00:51:49.96+00:00",
+      "expired_at": "2027-10-02T07:15:04.684+00:00",
       "is_active": true,
-      "created_at": "2026-09-26T00:51:53.660623+00:00",
-      "updated_at": "2026-09-26T00:51:53.660623+00:00",
-      "teacher_code": "GURU-AS-7Z5U9M",
-      "student_code": "SANTRI-AS-5XR7P5",
+      "created_at": "2026-10-02T07:15:05.038865+00:00",
+      "updated_at": "2026-10-02T07:15:05.038865+00:00",
+      "teacher_code": "GURU-AS-YYPEVZ",
+      "student_code": "SANTRI-AS-LJM6SK",
       "bound_teachers_count": 0
-    },
-    {
-      "id": "7958b57e-ab7d-4485-bada-4268b8833dbc",
-      "batch_id": "b0428e2c-645e-401a-a1c2-9d352a6f8ff5",
-      "name": "Tahseena",
-      "org_type": "personal",
-      "package_type": "personal",
-      "pic_name": "Dimas",
-      "pic_phone": "-",
-      "max_teachers": 1,
-      "expired_at": "2026-10-24T01:52:39.943+00:00",
-      "is_active": true,
-      "created_at": "2026-09-24T01:52:39.690417+00:00",
-      "updated_at": "2026-09-24T01:52:39.690417+00:00",
-      "teacher_code": "GURU-TAHS-BRUCGK",
-      "student_code": "SANTRI-TAHS-U6JT9H",
-      "bound_teachers_count": 1
-    },
-    {
-      "id": "7bea3ede-5b98-4df4-85e4-db62e7322c9a",
-      "batch_id": "dc74fb3b-07eb-4cb9-b583-6591586c29ac",
-      "name": "RuangQuran",
-      "org_type": "personal",
-      "package_type": "trial_3_days",
-      "pic_name": "Ridwan",
-      "pic_phone": "-",
-      "max_teachers": 1,
-      "expired_at": "2026-09-23T04:08:24.092+00:00",
-      "is_active": true,
-      "created_at": "2026-09-20T04:08:33.548501+00:00",
-      "updated_at": "2026-09-20T04:08:33.548501+00:00",
-      "teacher_code": "GURU-RUAN-GUQR2H",
-      "student_code": "SANTRI-RUAN-798LJX",
-      "bound_teachers_count": 1
-    },
-    {
-      "id": "114e7daf-5a30-4fff-b2ec-5e01eb359d89",
-      "batch_id": "d229d063-3571-48f6-b7bb-9da33533395a",
-      "name": "Ustadz Habibi",
-      "org_type": "personal",
-      "package_type": "trial_3_days",
-      "pic_name": "Habibi Abu Bakr",
-      "pic_phone": "-",
-      "max_teachers": 1,
-      "expired_at": "2026-09-23T03:53:08.863+00:00",
-      "is_active": true,
-      "created_at": "2026-09-20T03:53:18.407447+00:00",
-      "updated_at": "2026-09-20T03:53:18.407447+00:00",
-      "teacher_code": "GURU-UH-6ZV5MP",
-      "student_code": "SANTRI-UH-QZ7893",
-      "bound_teachers_count": 1
     }
   ],
-  "devices": [
-    {
-      "id": "2494be53-22d5-4400-a239-cea3e04407d3",
-      "org_id": "7958b57e-ab7d-4485-bada-4268b8833dbc",
-      "device_id": "WEB-40538560a4df4ff5",
-      "is_active": true,
-      "bound_at": "2026-09-24T01:53:37.122879+00:00",
-      "org_name": "Tahseena"
-    },
-    {
-      "id": "1fad4731-7893-4bea-92e9-a246f9eac8b2",
-      "org_id": "7bea3ede-5b98-4df4-85e4-db62e7322c9a",
-      "device_id": "WEB-b40589b52b02448c",
-      "is_active": true,
-      "bound_at": "2026-09-22T06:36:55.853104+00:00",
-      "org_name": "RuangQuran"
-    },
-    {
-      "id": "b6147a97-1640-43ed-90cb-b27a0c768fb1",
-      "org_id": "114e7daf-5a30-4fff-b2ec-5e01eb359d89",
-      "device_id": "GEN-303f38b4-6e89-43",
-      "is_active": true,
-      "bound_at": "2026-09-20T10:20:59.779994+00:00",
-      "org_name": "Ustadz Habibi"
-    }
-  ]
+  "devices": []
 }

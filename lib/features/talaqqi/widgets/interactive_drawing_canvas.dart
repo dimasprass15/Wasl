@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/annotation_model.dart';
 
@@ -45,7 +44,6 @@ class InteractiveDrawingCanvas extends StatelessWidget {
 
   void _handlePanStart(DragStartDetails details, BuildContext context, Size size) {
     if (!isInteractive || size.width <= 0 || size.height <= 0) return;
-
     final normPoint = NormalizedPoint.fromOffset(details.localPosition, size);
 
     if (currentTool == AnnotationToolType.eraser) {
@@ -67,11 +65,9 @@ class InteractiveDrawingCanvas extends StatelessWidget {
       return;
     }
 
-    final double effectiveWidth =
-        currentTool == AnnotationToolType.highlighter ? (strokeWidth * 3.5).clamp(14.0, 28.0) : strokeWidth;
-
+    final double effectiveWidth = currentTool == AnnotationToolType.highlighter ? (strokeWidth * 3.5).clamp(14.0, 28.0) : strokeWidth;
     final newStroke = DrawingStroke(
-      id: 'stroke_${DateTime.now().millisecondsSinceEpoch}_${math.Random().nextInt(9999)}',
+      id: 'stroke__',
       points: [normPoint],
       colorValue: selectedColor.toARGB32(),
       strokeWidth: effectiveWidth,
@@ -79,13 +75,11 @@ class InteractiveDrawingCanvas extends StatelessWidget {
       ayahNumber: ayahNumber,
       surahNumber: surahNumber,
     );
-
     onStrokeStart?.call(newStroke);
   }
 
   void _handlePanUpdate(DragUpdateDetails details, BuildContext context, Size size) {
     if (!isInteractive || size.width <= 0 || size.height <= 0) return;
-
     final normPoint = NormalizedPoint.fromOffset(details.localPosition, size);
 
     if (currentTool == AnnotationToolType.eraser) {
@@ -108,17 +102,12 @@ class InteractiveDrawingCanvas extends StatelessWidget {
     }
 
     if (currentStroke != null) {
-      // Hanya tambahkan jika jarak titik cukup untuk efisiensi stream
       final lastPoint = currentStroke!.points.isNotEmpty ? currentStroke!.points.last : null;
       if (lastPoint != null) {
         final dx = (normPoint.nx - lastPoint.nx) * size.width;
         final dy = (normPoint.ny - lastPoint.ny) * size.height;
-        if ((dx * dx + dy * dy) < 4.0) {
-          // Lewatkan titik mikro yang terlalu rapat untuk menghemat bandwidth realtime
-          return;
-        }
+        if ((dx * dx + dy * dy) < 4.0) return;
       }
-
       final updatedPoints = List<NormalizedPoint>.from(currentStroke!.points)..add(normPoint);
       final updatedStroke = currentStroke!.copyWith(points: updatedPoints);
       onStrokeUpdate?.call(updatedStroke);
@@ -127,25 +116,18 @@ class InteractiveDrawingCanvas extends StatelessWidget {
 
   void _handlePanEnd(DragEndDetails details) {
     if (!isInteractive) return;
-
     if (currentTool == AnnotationToolType.laser) {
       onLaserPointerEnded?.call();
       return;
     }
-
-    if (currentStroke != null) {
-      onStrokeEnd?.call(currentStroke!);
-    }
+    if (currentStroke != null) onStrokeEnd?.call(currentStroke!);
   }
 
   void _checkAndErase(NormalizedPoint point, Size size) {
     if (onStrokeErased == null || strokes.isEmpty) return;
-
-    // Radius hapus relatif terhadap kanvas
     const eraseRadiusPx = 22.0;
     final normRadiusX = eraseRadiusPx / size.width;
     final normRadiusY = eraseRadiusPx / size.height;
-
     for (final stroke in strokes) {
       for (final p in stroke.points) {
         final dx = (p.nx - point.nx) / normRadiusX;
@@ -163,24 +145,33 @@ class InteractiveDrawingCanvas extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
+        if (!isVisible) return const SizedBox.shrink();
 
-        if (!isVisible) {
-          return const SizedBox.shrink();
-        }
-
-        if (!isInteractive) {
-          return IgnorePointer(
-            child: RepaintBoundary(
+        final canvasContent = Stack(
+          fit: StackFit.expand,
+          children: [
+            // Background Canvas (hanya redraw jika daftar strokes berubah)
+            RepaintBoundary(
               child: CustomPaint(
                 size: size,
-                painter: DrawingCanvasPainter(
-                  strokes: strokes,
-                  currentStroke: null,
+                painter: DrawingBackgroundPainter(strokes: strokes),
+              ),
+            ),
+            // Foreground Canvas (redraw real-time saat currentStroke / laserData berubah)
+            RepaintBoundary(
+              child: CustomPaint(
+                size: size,
+                painter: DrawingForegroundPainter(
+                  currentStroke: currentStroke,
                   laserData: laserData,
                 ),
               ),
             ),
-          );
+          ],
+        );
+
+        if (!isInteractive) {
+          return IgnorePointer(child: canvasContent);
         }
 
         return GestureDetector(
@@ -188,132 +179,104 @@ class InteractiveDrawingCanvas extends StatelessWidget {
           onPanStart: (d) => _handlePanStart(d, context, size),
           onPanUpdate: (d) => _handlePanUpdate(d, context, size),
           onPanEnd: _handlePanEnd,
-          child: RepaintBoundary(
-            child: CustomPaint(
-              size: size,
-              painter: DrawingCanvasPainter(
-                strokes: strokes,
-                currentStroke: currentStroke,
-                laserData: laserData,
-              ),
-            ),
-          ),
+          child: canvasContent,
         );
       },
     );
   }
 }
 
-/// CustomPainter untuk merender garis Pena, Stabilo Tajwid, dan Virtual Laser Pointer
-class DrawingCanvasPainter extends CustomPainter {
-  final List<DrawingStroke> strokes;
-  final DrawingStroke? currentStroke;
-  final LaserPointerData? laserData;
+void _drawStroke(Canvas canvas, Size size, DrawingStroke stroke) {
+  if (stroke.points.isEmpty) return;
+  final isHighlighter = stroke.isHighlighter;
+  final baseColor = stroke.color;
+  final paint = Paint()
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..style = PaintingStyle.stroke;
+  final scale = (size.width / 400.0).clamp(0.6, 2.5);
+  if (isHighlighter) {
+    paint.color = baseColor.withValues(alpha: 0.38);
+    paint.strokeWidth = stroke.strokeWidth * scale;
+    paint.blendMode = BlendMode.srcOver;
+  } else {
+    paint.color = baseColor.withValues(alpha: 0.95);
+    paint.strokeWidth = stroke.strokeWidth * scale;
+  }
+  if (stroke.points.length == 1) {
+    final point = stroke.points.first.toOffset(size);
+    canvas.drawCircle(point, paint.strokeWidth / 2, paint..style = PaintingStyle.fill);
+    return;
+  }
+  final path = Path();
+  final firstPoint = stroke.points.first.toOffset(size);
+  path.moveTo(firstPoint.dx, firstPoint.dy);
+  for (int i = 1; i < stroke.points.length; i++) {
+    final p0 = stroke.points[i - 1].toOffset(size);
+    final p1 = stroke.points[i].toOffset(size);
+    final midPoint = Offset((p0.dx + p1.dx) / 2, (p0.dy + p1.dy) / 2);
+    path.quadraticBezierTo(p0.dx, p0.dy, midPoint.dx, midPoint.dy);
+  }
+  final lastPoint = stroke.points.last.toOffset(size);
+  path.lineTo(lastPoint.dx, lastPoint.dy);
+  canvas.drawPath(path, paint);
+}
 
-  DrawingCanvasPainter({
-    required this.strokes,
-    this.currentStroke,
-    this.laserData,
-  });
+class DrawingBackgroundPainter extends CustomPainter {
+  final List<DrawingStroke> strokes;
+  DrawingBackgroundPainter({required this.strokes});
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
-
-    // 1. Gambar semua goresan yang sudah tersimpan
     for (final stroke in strokes) {
       _drawStroke(canvas, size, stroke);
     }
+  }
 
-    // 2. Gambar goresan aktif yang sedang ditarik jari
+  @override
+  bool shouldRepaint(covariant DrawingBackgroundPainter oldDelegate) => true;
+}
+
+class DrawingForegroundPainter extends CustomPainter {
+  final DrawingStroke? currentStroke;
+  final LaserPointerData? laserData;
+
+  DrawingForegroundPainter({this.currentStroke, this.laserData});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
     if (currentStroke != null) {
       _drawStroke(canvas, size, currentStroke!);
     }
-
-    // 3. Gambar Virtual Laser Pointer Real-Time dengan efek glowing presisi tinggi
     if (laserData != null && laserData!.isActive) {
       _drawLaserPointer(canvas, size, laserData!);
     }
   }
 
-  void _drawStroke(Canvas canvas, Size size, DrawingStroke stroke) {
-    if (stroke.points.isEmpty) return;
-
-    final isHighlighter = stroke.isHighlighter;
-    final baseColor = stroke.color;
-
-    final paint = Paint()
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..style = PaintingStyle.stroke;
-
-    final scale = (size.width / 400.0).clamp(0.6, 2.5);
-    if (isHighlighter) {
-      // Stabilo semi-transparan dengan blend mode agar teks di bawahnya tetap kontras & jelas
-      paint.color = baseColor.withValues(alpha: 0.38);
-      paint.strokeWidth = stroke.strokeWidth * scale;
-      paint.blendMode = BlendMode.srcOver;
-    } else {
-      // Pena tajam berpresisi tinggi
-      paint.color = baseColor.withValues(alpha: 0.95);
-      paint.strokeWidth = stroke.strokeWidth * scale;
-    }
-
-    if (stroke.points.length == 1) {
-      final point = stroke.points.first.toOffset(size);
-      canvas.drawCircle(point, paint.strokeWidth / 2, paint..style = PaintingStyle.fill);
-      return;
-    }
-
-    final path = Path();
-    final firstPoint = stroke.points.first.toOffset(size);
-    path.moveTo(firstPoint.dx, firstPoint.dy);
-
-    for (int i = 1; i < stroke.points.length; i++) {
-      final p0 = stroke.points[i - 1].toOffset(size);
-      final p1 = stroke.points[i].toOffset(size);
-      final midPoint = Offset((p0.dx + p1.dx) / 2, (p0.dy + p1.dy) / 2);
-      path.quadraticBezierTo(p0.dx, p0.dy, midPoint.dx, midPoint.dy);
-    }
-
-    final lastPoint = stroke.points.last.toOffset(size);
-    path.lineTo(lastPoint.dx, lastPoint.dy);
-
-    canvas.drawPath(path, paint);
-  }
-
   void _drawLaserPointer(Canvas canvas, Size size, LaserPointerData laser) {
     final center = Offset(laser.nx * size.width, laser.ny * size.height);
     final color = laser.color;
-
-    // 1. Halo Pendar Luar (Outer Ambient Halo Glow)
     final outerGlowPaint = Paint()
       ..color = color.withValues(alpha: 0.20)
       ..style = PaintingStyle.fill
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
     canvas.drawCircle(center, 20.0, outerGlowPaint);
-
-    // 2. Berkas Sorot Menengah (Focused Middle Glow)
     final midGlowPaint = Paint()
       ..color = color.withValues(alpha: 0.60)
       ..style = PaintingStyle.fill
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
     canvas.drawCircle(center, 11.0, midGlowPaint);
-
-    // 3. Cincin Target Presisi Tipis (Subtle Precision Ring)
     final ringPaint = Paint()
       ..color = Colors.white.withValues(alpha: 0.70)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.1;
     canvas.drawCircle(center, 13.0, ringPaint);
-
-    // 4. Inti Sorot Laser Padat (Solid Laser Core)
     final corePaint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, 5.0, corePaint);
-
-    // 5. Titik Pusat Sangat Terang (White Hotspot Center)
     final hotCenterPaint = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.fill;
@@ -321,7 +284,5 @@ class DrawingCanvasPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant DrawingCanvasPainter oldDelegate) {
-    return true;
-  }
+  bool shouldRepaint(covariant DrawingForegroundPainter oldDelegate) => true;
 }

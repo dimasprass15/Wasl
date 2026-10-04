@@ -8,14 +8,9 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../student/screens/student_home_screen.dart';
 import '../../teacher/screens/teacher_home_screen.dart';
-import '../presentation/widgets/activation_pending_banner.dart';
-import '../presentation/widgets/livekit_status_modal.dart';
 import '../../talaqqi/screens/talaqqi_screen_router.dart';
-import '../presentation/widgets/activation_app_bar.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../application/providers/auth_controller.dart';
 
-class ActivationScreen extends ConsumerStatefulWidget {
+class ActivationScreen extends StatefulWidget {
   final String? pendingOrgId;
   final String? pendingClassType;
 
@@ -26,13 +21,15 @@ class ActivationScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<ActivationScreen> createState() => _ActivationScreenState();
+  State<ActivationScreen> createState() => _ActivationScreenState();
 }
 
-class _ActivationScreenState extends ConsumerState<ActivationScreen> {
+class _ActivationScreenState extends State<ActivationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _codeController = TextEditingController();
+
+  bool _isLoading = false;
 
   @override
   void initState() {
@@ -54,20 +51,43 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
   void _handleActivation() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final code = _codeController.text;
-    final name = _nameController.text;
+    setState(() => _isLoading = true);
 
-    final success = await ref.read(authControllerProvider.notifier).activate(
-      code: code,
-      name: name,
-    );
+    final code = _codeController.text.trim().toUpperCase();
+    final name = _nameController.text.trim();
+
+    Map<String, dynamic> result;
+    if (code.startsWith('GURU-') || code.contains('UST') || code.contains('TEACHER')) {
+      result = await SupabaseService.activateTeacher(
+        teacherCode: code,
+        displayName: name,
+      );
+    } else if (code.startsWith('SANTRI-') || code.contains('STUDENT')) {
+      result = await SupabaseService.registerStudent(
+        studentCode: code,
+        displayName: name,
+      );
+    } else {
+      // Auto-detect code against Supabase database
+      result = await SupabaseService.activateTeacher(
+        teacherCode: code,
+        displayName: name,
+      );
+      if (result['success'] != true) {
+        final studentResult = await SupabaseService.registerStudent(
+          studentCode: code,
+          displayName: name,
+        );
+        if (studentResult['success'] == true) {
+          result = studentResult;
+        }
+      }
+    }
 
     if (!mounted) return;
+    setState(() => _isLoading = false);
 
-    final authState = ref.read(authControllerProvider);
-
-    if (success && authState.successData != null) {
-      final result = authState.successData!;
+    if (result['success'] == true) {
       final isTeacher = result['role'] == 'ustadz';
       final orgName = result['org_name'] ?? 'Lembaga Wasl';
       final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -208,7 +228,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  authState.errorMessage ?? 'Kode aktivasi tidak valid atau tidak terdaftar.',
+                  result['message'] ?? 'Kode aktivasi tidak valid atau tidak terdaftar.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -225,11 +245,195 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
     }
   }
 
+  void _showLiveKitStatusModal() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) {
+        return Container(
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: EdgeInsets.fromLTRB(
+            24,
+            16,
+            24,
+            MediaQuery.of(context).viewInsets.bottom + 32,
+          ),
+          child: ResponsiveContentContainer(
+            maxContentWidth: 600,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.borderDark : AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.brandLightMint,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.brandMint.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.sensors_rounded,
+                        color: AppColors.brandTeal,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Status Jaringan Wasl Cloud',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? AppColors.textPrimaryDark : AppColors.brandDarkNavy,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.liveIndicator,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Online & Siap Sesi Talaqqi',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Divider(color: isDark ? AppColors.borderDark : AppColors.border, height: 1),
+                const SizedBox(height: 16),
+                _buildModalInfoTile(
+                  icon: Icons.graphic_eq_rounded,
+                  title: 'Quran High-Fidelity Audio',
+                  subtitle:
+                      'Opus 48kHz stereo codec optimized for Tajweed resonance.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 12),
+                _buildModalInfoTile(
+                  icon: Icons.speed_rounded,
+                  title: 'Ultra Low-Latency Wasl Direct',
+                  subtitle:
+                      'Sub-150ms real-time audio/video transmission for interactive talaqqi.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.brandOceanic,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Text(
+                      'Tutup',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
+  Widget _buildModalInfoTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool isDark,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceElevatedDark : AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isDark ? AppColors.borderDark : AppColors.borderLight),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: AppColors.brandTeal),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final isLoading = ref.watch(authControllerProvider).isLoading;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final horizontalPadding = context.responsiveValue<double>(
@@ -238,10 +442,132 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
       desktop: 32,
     );
 
+    final logoSize = context.responsiveValue<double>(
+      mobile: 62,
+      tablet: 72,
+      desktop: 78,
+    );
+
     return Scaffold(
       backgroundColor: isDark ? AppColors.backgroundDark : AppColors.background,
-      appBar: ActivationAppBar(
-        onShowLiveKitStatus: () => showLiveKitStatusModal(context),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(88),
+        child: AppBar(
+          backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: false,
+          toolbarHeight: 88,
+          title: ResponsiveContentContainer(
+            maxContentWidth: 1000,
+            child: Row(
+              children: [
+                // Enlarged Wasl Logo (Clean & Transparent)
+                SizedBox(
+                  width: logoSize,
+                  height: logoSize,
+                  child: Image.asset(
+                    'assets/logo.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) => const Icon(
+                      Icons.school_outlined,
+                      color: AppColors.brandTeal,
+                      size: 44,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+
+                // 3-Tier Brand Typography
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'WASL',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: isDark ? AppColors.textPrimaryDark : AppColors.brandDarkNavy,
+                        letterSpacing: 2.0,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Seamless Quran Connection',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondary,
+                        letterSpacing: 0.1,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'by Tahseena',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: isDark ? AppColors.textMutedDark : AppColors.textMuted,
+                        letterSpacing: 0.4,
+                        height: 1.1,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            // Theme Toggle Button (Light/Dark/Auto)
+            const ThemeToggleButton(),
+            const SizedBox(width: 8),
+
+            // Exclamation Status Button (!)
+            Container(
+              margin: const EdgeInsets.only(right: 16),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: _showLiveKitStatusModal,
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.surfaceElevatedDark : AppColors.brandLightMint,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isDark ? AppColors.borderLightDark : AppColors.brandMint.withValues(alpha: 0.4),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: isDark ? Colors.black.withValues(alpha: 0.3) : AppColors.brandTeal.withValues(alpha: 0.08),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Icon(
+                      Icons.priority_high_rounded,
+                      size: 19,
+                      color: isDark ? AppColors.brandMint : AppColors.brandOceanic,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Container(
+              color: isDark ? AppColors.borderDark : AppColors.border,
+              height: 1,
+            ),
+          ),
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -258,7 +584,65 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                 children: [
                   // Pending Class Notification Banner
                   if (widget.pendingOrgId != null) ...[
-                    ActivationPendingBanner(isDark: isDark),
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            AppColors.brandGold.withValues(alpha: 0.15),
+                            AppColors.brandMint.withValues(alpha: 0.12),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.brandGold.withValues(alpha: 0.4),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.brandGold.withValues(alpha: 0.2),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.lock_clock_rounded,
+                              color: AppColors.brandGold,
+                              size: 20,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Undangan Sesi Talaqqi Menunggu',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark ? AppColors.textPrimaryDark : AppColors.brandDarkNavy,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Aktivasi akun Anda sekarang untuk langsung otomatis bergabung ke ruang kelas.',
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
 
                   // Main Activation Card
@@ -486,7 +870,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: InkWell(
-                            onTap: isLoading ? null : _handleActivation,
+                            onTap: _isLoading ? null : _handleActivation,
                             borderRadius: BorderRadius.circular(14),
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 15),
@@ -503,7 +887,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
                                 ],
                               ),
                               child: Center(
-                                child: isLoading
+                                child: _isLoading
                                     ? const SizedBox(
                                         width: 22,
                                         height: 22,

@@ -8,12 +8,8 @@ import '../../../core/utils/responsive.dart';
 import '../../../core/widgets/theme_toggle_button.dart';
 import '../../auth/screens/activation_screen.dart';
 import '../../talaqqi/screens/talaqqi_screen_router.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../application/providers/student_controller.dart';
-import '../../auth/presentation/widgets/livekit_status_modal.dart';
-import '../presentation/widgets/student_app_bar.dart';
 
-class StudentHomeScreen extends ConsumerStatefulWidget {
+class StudentHomeScreen extends StatefulWidget {
   final String? initialDisplayName;
   final String? initialOrgName;
 
@@ -24,19 +20,33 @@ class StudentHomeScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<StudentHomeScreen> createState() => _StudentHomeScreenState();
+  State<StudentHomeScreen> createState() => _StudentHomeScreenState();
 }
 
-class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
+class _StudentHomeScreenState extends State<StudentHomeScreen> {
+  String _displayName = 'Santri';
+  String _orgName = 'Lembaga Wasl';
+  String _packageType = 'lembaga';
+  String _orgId = '';
+  bool _isLoading = true;
+
+  // Live status from Ustadz
+  bool _isTeacherLive = false;
+  String _activeClassType = 'private'; // 'private' or 'halaqoh'
+  String _activeHalaqohName = "Kelas Private";
+  String _activeTeacherName = "Ustadz Pengampu";
+  String _activeRoomName = '';
+  int _activeStudentCount = 0;
+  String _activeStudentName = '';
+  StreamSubscription<Map<String, dynamic>>? _sessionSub;
+  Timer? _pollTimer;
+
   @override
   void initState() {
     super.initState();
+    _loadSessionAndOrgData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(studentControllerProvider.notifier).loadSessionAndOrgData(
-          initialDisplayName: widget.initialDisplayName,
-          initialOrgName: widget.initialOrgName,
-        );
         AppUpdateService.showUpdateDialogIfNeeded(context);
         AppUpdateService.startPeriodicUpdateCheck(context);
       }
@@ -45,14 +55,341 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
 
   @override
   void dispose() {
+    _sessionSub?.cancel();
+    _pollTimer?.cancel();
     AppUpdateService.stopPeriodicUpdateCheck();
     super.dispose();
+  }
+
+  bool _isSessionPayloadFresh(Map<String, dynamic> data) {
+    if (data.containsKey('is_live') && data['is_live'] != true) return false;
+    if (!data.containsKey('is_live') && !_isTeacherLive) return false;
+    final roomName = data.containsKey('room_name')
+        ? (data['room_name'] ?? '').toString()
+        : _activeRoomName;
+    if (roomName.endsWith('_closed')) return false;
+    return true;
+  }
+
+  void _managePollingTimer(bool isLive) {
+    if (isLive) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    } else {
+      if (_pollTimer == null || !_pollTimer!.isActive) {
+        _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+          if (!mounted || _isTeacherLive) {
+            _pollTimer?.cancel();
+            _pollTimer = null;
+            return;
+          }
+          if (_orgId.isNotEmpty) {
+            try {
+              final active = await SupabaseService.fetchActiveSession(_orgId);
+              if (active != null && mounted) {
+                _applySessionData(active);
+              }
+            } catch (_) {}
+          }
+        });
+      }
+    }
   }
 
   bool _isNameMatching(String a, String b) {
     final cleanA = a.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
     final cleanB = b.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
     return cleanA.isNotEmpty && cleanA == cleanB;
+  }
+
+  void _applySessionData(Map<String, dynamic> data) {
+    if (!mounted) return;
+
+    final hasExplicitLive = data.containsKey('is_live');
+    final isLive = hasExplicitLive ? _isSessionPayloadFresh(data) : _isTeacherLive;
+    final rawRoomName = data.containsKey('room_name')
+        ? (data['room_name'] ?? '').toString()
+        : _activeRoomName;
+    final roomName = (!isLive || rawRoomName.endsWith('_closed')) ? '' : rawRoomName;
+
+    final rawClassType = (data['class_type'] ?? _activeClassType).toString().toLowerCase();
+    final classType = rawClassType.contains('halaqoh') ? 'halaqoh' : 'private';
+    final teacherName = (data['teacher_name'] != null && (data['teacher_name'] as String).trim().isNotEmpty)
+        ? data['teacher_name'].toString().trim()
+        : _activeTeacherName;
+    final rawTitle = data['halaqoh_title']?.toString().trim();
+    final halaqohTitle = (rawTitle != null && rawTitle.isNotEmpty)
+        ? rawTitle
+        : (classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private');
+
+    int studentCount = _activeStudentCount;
+    String studentName = _activeStudentName;
+    if (!isLive) {
+      studentCount = 0;
+      studentName = '';
+    } else {
+      if (data.containsKey('active_student_count') && data['active_student_count'] != null) {
+        studentCount = (data['active_student_count'] as num).toInt();
+      }
+      if (data.containsKey('active_student_name')) {
+        studentName = (data['active_student_name'] ?? '').toString().trim();
+      }
+    }
+
+    if (_isTeacherLive != isLive ||
+        _activeRoomName != roomName ||
+        _activeClassType != classType ||
+        _activeTeacherName != teacherName ||
+        _activeHalaqohName != halaqohTitle ||
+        _activeStudentCount != studentCount ||
+        _activeStudentName != studentName) {
+      setState(() {
+        _isTeacherLive = isLive;
+        _activeRoomName = roomName;
+        _activeClassType = classType;
+        _activeTeacherName = teacherName;
+        _activeHalaqohName = halaqohTitle;
+        _activeStudentCount = studentCount;
+        _activeStudentName = studentName;
+      });
+    }
+
+    _managePollingTimer(isLive);
+  }
+
+  Future<void> _loadSessionAndOrgData() async {
+    final session = await SupabaseService.getLocalUserSession();
+    final orgData = await SupabaseService.fetchOrganizationDetails();
+    final effectiveOrgId = session['orgId'] ?? orgData['id'] ?? '';
+
+    final activeSession = await SupabaseService.fetchActiveSession(effectiveOrgId);
+
+    if (mounted) {
+      setState(() {
+        _displayName =
+            session['displayName'] ?? widget.initialDisplayName ?? 'Santri';
+        _orgName = orgData['name'] ??
+            session['orgName'] ??
+            widget.initialOrgName ??
+            'Lembaga Wasl';
+        _packageType =
+            orgData['package_type'] ?? session['packageType'] ?? 'lembaga';
+        _orgId = effectiveOrgId;
+        _isLoading = false;
+      });
+
+      if (activeSession != null) {
+        _applySessionData(activeSession);
+      }
+
+      // Berlangganan Real-Time ke sesi Ustadz via WebSocket Presence & Broadcast
+      _sessionSub?.cancel();
+      _sessionSub = SupabaseService.subscribeToTalaqqiSession(
+        orgId: effectiveOrgId,
+        onSessionUpdate: (data) {
+          _applySessionData(data);
+        },
+        onMushafSync: (_) {},
+      );
+    }
+  }
+
+  void _showLiveKitStatusModal() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (context) {
+        return Container(
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          padding: EdgeInsets.fromLTRB(
+            24,
+            16,
+            24,
+            MediaQuery.of(context).viewInsets.bottom + 32,
+          ),
+          child: ResponsiveContentContainer(
+            maxContentWidth: 600,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.borderDark : AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.brandLightMint,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.brandMint.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.sensors_rounded,
+                        color: AppColors.brandTeal,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Status Koneksi Talaqqi Santri',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppColors.textPrimaryDark
+                                  : AppColors.brandDarkNavy,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.liveIndicator,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Terkoneksi & Siap Sesi Talaqqi',
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: isDark
+                                      ? AppColors.textSecondaryDark
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                Divider(
+                    color: isDark ? AppColors.borderDark : AppColors.border,
+                    height: 1),
+                const SizedBox(height: 16),
+                _buildModalInfoTile(
+                  icon: Icons.graphic_eq_rounded,
+                  title: 'Audio Jernih Khusus Al-Qur\'an',
+                  subtitle:
+                      'Opus 48kHz stereo codec untuk kejelasan makhraj huruf & tajwid.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 12),
+                _buildModalInfoTile(
+                  icon: Icons.speed_rounded,
+                  title: 'Ultra Low-Latency Wasl Direct',
+                  subtitle:
+                      'Transmisi audio real-time sub-150ms tanpa delay yang mengganggu.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.brandOceanic,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Text(
+                      'Tutup',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildModalInfoTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool isDark,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceElevatedDark : AppColors.background,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+            color: isDark ? AppColors.borderDark : AppColors.borderLight),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: AppColors.brandTeal),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isDark
+                        ? AppColors.textPrimaryDark
+                        : AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: isDark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _handleLogout() {
@@ -143,13 +480,11 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
   }
 
   bool _isHalaqohFull() {
-    final state = ref.read(studentControllerProvider);
-    return _isHalaqohSession(state.activeClassType, state.activeHalaqohName) &&
-        state.activeStudentCount >= _kHalaqohMaxSantri;
+    return _isHalaqohSession(_activeClassType, _activeHalaqohName) &&
+        _activeStudentCount >= _kHalaqohMaxSantri;
   }
 
   void _showRoomOccupiedInfo() {
-    final state = ref.read(studentControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
       context: context,
@@ -183,7 +518,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
           ],
         ),
         content: Text(
-          'Ustadz $state.activeTeacherName saat ini sedang menyimak $state.activeStudentName secara 1-on-1. Mohon menunggu sebentar hingga giliran Anda.',
+          'Ustadz $_activeTeacherName saat ini sedang menyimak $_activeStudentName secara 1-on-1. Mohon menunggu sebentar hingga giliran Anda.',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 13,
             color: isDark ? Colors.white70 : AppColors.textSecondary,
@@ -216,7 +551,6 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
   }
 
   void _showHalaqohFullInfo() {
-    final state = ref.read(studentControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     showDialog(
       context: context,
@@ -250,7 +584,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
           ],
         ),
         content: Text(
-          'Kelas Ustadz $state.activeTeacherName sudah mencapai batas $_kHalaqohMaxSantri santri (total 11 orang termasuk ustadz). Mohon menunggu hingga ada kursi kosong.',
+          'Kelas Ustadz $_activeTeacherName sudah mencapai batas $_kHalaqohMaxSantri santri (total 11 orang termasuk ustadz). Mohon menunggu hingga ada kursi kosong.',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 13,
             color: isDark ? Colors.white70 : AppColors.textSecondary,
@@ -283,15 +617,14 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
   }
 
   void _toggleJoinSession() async {
-    final state = ref.read(studentControllerProvider);
-    if (!state.isTeacherLive) return;
+    if (!_isTeacherLive) return;
 
-    final isHalaqoh = state.activeClassType.toLowerCase() == 'halaqoh' ||
-        state.activeHalaqohName.toLowerCase().contains('halaqoh');
+    final isHalaqoh = _activeClassType.toLowerCase() == 'halaqoh' ||
+        _activeHalaqohName.toLowerCase().contains('halaqoh');
     final isPrivateOccupied = !isHalaqoh &&
-        state.activeStudentCount > 0 &&
-        state.activeStudentName.trim().isNotEmpty &&
-        !_isNameMatching(state.activeStudentName, state.displayName);
+        _activeStudentCount > 0 &&
+        _activeStudentName.trim().isNotEmpty &&
+        !_isNameMatching(_activeStudentName, _displayName);
 
     if (isPrivateOccupied) {
       _showRoomOccupiedInfo();
@@ -299,12 +632,14 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
     }
 
     if (isHalaqoh) {
-      int liveCount = state.activeStudentCount;
+      int liveCount = _activeStudentCount;
       try {
-        final latest = await SupabaseService.fetchActiveSession(state.orgId);
+        final latest = await SupabaseService.fetchActiveSession(_orgId);
         if (latest != null) {
           liveCount = (latest['active_student_count'] as num?)?.toInt() ?? liveCount;
-
+          if (mounted && liveCount != _activeStudentCount) {
+            setState(() => _activeStudentCount = liveCount);
+          }
         }
       } catch (_) {}
       if (liveCount >= _kHalaqohMaxSantri) {
@@ -313,9 +648,9 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
       }
     }
 
-    String effectiveRoom = state.activeRoomName;
+    String effectiveRoom = _activeRoomName;
     if (effectiveRoom.isEmpty || effectiveRoom.endsWith('_closed')) {
-      final active = await SupabaseService.fetchActiveSession(state.orgId);
+      final active = await SupabaseService.fetchActiveSession(_orgId);
       if (active != null && active['room_name'] != null && !active['room_name'].toString().endsWith('_closed')) {
         effectiveRoom = active['room_name'].toString();
       }
@@ -325,27 +660,29 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => TalaqqiScreenRouter(
-          guruName: state.activeTeacherName,
-          orgName: state.orgName,
-          santriName: state.displayName,
-          orgId: state.orgId,
+          guruName: _activeTeacherName,
+          orgName: _orgName,
+          santriName: _displayName,
+          orgId: _orgId,
           isGuru: false,
-          classType: state.activeClassType,
+          classType: _activeClassType,
           roomName: effectiveRoom,
         ),
       ),
     );
     if (mounted) {
-      ref.read(studentControllerProvider.notifier).loadSessionAndOrgData(
-        initialDisplayName: widget.initialDisplayName,
-        initialOrgName: widget.initialOrgName,
-      );
+      setState(() {
+        _isTeacherLive = false;
+        _activeRoomName = '';
+        _activeStudentCount = 0;
+        _activeStudentName = '';
+      });
+      _loadSessionAndOrgData();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(studentControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final logoSize = context.responsiveValue<double>(
@@ -354,7 +691,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
       desktop: 78,
     );
 
-    if (state.isLoading) {
+    if (_isLoading) {
       return Scaffold(
         backgroundColor:
             isDark ? AppColors.backgroundDark : AppColors.background,
@@ -365,9 +702,136 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.backgroundDark : AppColors.background,
-      appBar: StudentAppBar(
-        onShowLiveKitStatus: () => showLiveKitStatusModal(context),
-        onLogout: _handleLogout,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(88),
+        child: AppBar(
+          backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: false,
+          toolbarHeight: 88,
+          title: ResponsiveContentContainer(
+            maxContentWidth: 1000,
+            child: Row(
+              children: [
+                // Identical Brand Logo (Wasl)
+                SizedBox(
+                  width: logoSize,
+                  height: logoSize,
+                  child: Image.asset(
+                    'assets/logo.png',
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) => const Icon(
+                      Icons.school_outlined,
+                      color: AppColors.brandTeal,
+                      size: 44,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+
+                // 3-Tier Brand Typography
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'WASL',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: isDark
+                            ? AppColors.textPrimaryDark
+                            : AppColors.brandDarkNavy,
+                        letterSpacing: 2.0,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Seamless Quran Connection',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.textSecondary,
+                        letterSpacing: 0.1,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'by Tahseena',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        color: isDark
+                            ? AppColors.textMutedDark
+                            : AppColors.textMuted,
+                        letterSpacing: 0.4,
+                        height: 1.1,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            // Theme Toggle Button
+            const ThemeToggleButton(),
+            const SizedBox(width: 6),
+
+            // Exclamation Status Button (!)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _showLiveKitStatusModal,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.surfaceElevatedDark
+                        : AppColors.brandLightMint,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: isDark
+                          ? AppColors.borderLightDark
+                          : AppColors.brandMint.withValues(alpha: 0.4),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.priority_high_rounded,
+                    size: 19,
+                    color: isDark ? AppColors.brandMint : AppColors.brandOceanic,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+
+            // Logout Button
+            IconButton(
+              onPressed: _handleLogout,
+              tooltip: 'Keluar Akun Santri',
+              style: IconButton.styleFrom(
+                backgroundColor:
+                    isDark ? AppColors.surfaceElevatedDark : AppColors.surface,
+                side: BorderSide(
+                  color: isDark ? AppColors.borderDark : AppColors.border,
+                ),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+              icon: const Icon(Icons.logout_rounded,
+                  color: AppColors.danger, size: 19),
+            ),
+            const SizedBox(width: 14),
+          ],
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -427,7 +891,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    state.orgName,
+                                    _orgName,
                                     style: GoogleFonts.plusJakartaSans(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w800,
@@ -451,7 +915,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              state.packageType.contains('personal')
+                              _packageType.contains('personal')
                                   ? 'Kelas Ustadz Mandiri'
                                   : 'Halaqoh Santri Lembaga',
                               style: GoogleFonts.plusJakartaSans(
@@ -462,7 +926,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Santri: ${state.displayName} • Pengampu: ${state.activeTeacherName}',
+                              'Santri: $_displayName • Pengampu: $_activeTeacherName',
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 12,
                                 color: isDark
@@ -519,13 +983,13 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                       // Live Status Row
                       Builder(
                         builder: (context) {
-                          final isHalaqoh = state.activeClassType.toLowerCase() == 'halaqoh' ||
-                              state.activeHalaqohName.toLowerCase().contains('halaqoh');
+                          final isHalaqoh = _activeClassType.toLowerCase() == 'halaqoh' ||
+                              _activeHalaqohName.toLowerCase().contains('halaqoh');
                           final currentClassName = isHalaqoh ? 'Kelas Halaqoh' : 'Kelas Private';
                           final isPrivateOccupied = !isHalaqoh &&
-                              state.activeStudentCount > 0 &&
-                              state.activeStudentName.trim().isNotEmpty &&
-                              !_isNameMatching(state.activeStudentName, state.displayName);
+                              _activeStudentCount > 0 &&
+                              _activeStudentName.trim().isNotEmpty &&
+                              !_isNameMatching(_activeStudentName, _displayName);
                           final isHalaqohFull = _isHalaqohFull();
                           final isJoinLocked = isPrivateOccupied || isHalaqohFull;
 
@@ -541,7 +1005,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                         Container(
                                           padding: const EdgeInsets.all(8),
                                           decoration: BoxDecoration(
-                                            color: state.isTeacherLive
+                                            color: _isTeacherLive
                                                 ? (isJoinLocked
                                                     ? const Color(0xFFF59E0B).withValues(alpha: 0.2)
                                                     : AppColors.liveIndicator.withValues(alpha: 0.2))
@@ -549,12 +1013,12 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                             shape: BoxShape.circle,
                                           ),
                                           child: Icon(
-                                            state.isTeacherLive
+                                            _isTeacherLive
                                                 ? (isJoinLocked
                                                     ? Icons.lock_clock_rounded
                                                     : Icons.sensors_rounded)
                                                 : Icons.sensors_off_rounded,
-                                            color: state.isTeacherLive
+                                            color: _isTeacherLive
                                                 ? (isJoinLocked
                                                     ? const Color(0xFFF59E0B)
                                                     : AppColors.liveIndicator)
@@ -568,7 +1032,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                             crossAxisAlignment: CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                state.isTeacherLive
+                                                _isTeacherLive
                                                     ? (isPrivateOccupied
                                                         ? 'SESI PRIVAT TERISI'
                                                         : (isHalaqohFull
@@ -579,7 +1043,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                                   fontSize: 10.5,
                                                   fontWeight: FontWeight.w800,
                                                   letterSpacing: 0.8,
-                                                  color: state.isTeacherLive
+                                                  color: _isTeacherLive
                                                       ? (isJoinLocked
                                                           ? const Color(0xFFF59E0B)
                                                           : AppColors.liveIndicator)
@@ -587,13 +1051,13 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                                 ),
                                               ),
                                               Text(
-                                                state.isTeacherLive
+                                                _isTeacherLive
                                                     ? (isPrivateOccupied
-                                                        ? 'Ustadz bersama $state.activeStudentName'
+                                                        ? 'Ustadz bersama $_activeStudentName'
                                                         : (isHalaqohFull
                                                             ? '$_kHalaqohMaxSantri/$_kHalaqohMaxSantri santri sudah masuk'
-                                                            : (state.activeTeacherName.isNotEmpty
-                                                                ? '$state.activeTeacherName ($currentClassName)'
+                                                            : (_activeTeacherName.isNotEmpty
+                                                                ? '$_activeTeacherName ($currentClassName)'
                                                                 : currentClassName)))
                                                     : 'Menunggu Ustadz...',
                                                 maxLines: 1,
@@ -617,14 +1081,14 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 8, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: state.isTeacherLive
+                                      color: _isTeacherLive
                                           ? (isJoinLocked
                                               ? const Color(0xFFF59E0B).withValues(alpha: 0.2)
                                               : AppColors.brandMint.withValues(alpha: 0.15))
                                           : Colors.white.withValues(alpha: 0.08),
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
-                                        color: state.isTeacherLive
+                                        color: _isTeacherLive
                                           ? (isJoinLocked
                                               ? const Color(0xFFF59E0B).withValues(alpha: 0.5)
                                               : AppColors.brandMint.withValues(alpha: 0.35))
@@ -632,7 +1096,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                       ),
                                     ),
                                     child: Text(
-                                      state.isTeacherLive
+                                      _isTeacherLive
                                           ? (isPrivateOccupied
                                               ? 'Sesi Terisi'
                                               : (isHalaqohFull ? 'Penuh 10/10' : currentClassName))
@@ -640,7 +1104,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                       style: GoogleFonts.plusJakartaSans(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
-                                        color: state.isTeacherLive
+                                        color: _isTeacherLive
                                             ? (isJoinLocked ? const Color(0xFFFBBF24) : AppColors.brandMint)
                                             : Colors.white60,
                                       ),
@@ -655,14 +1119,14 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                               SizedBox(
                                 width: double.infinity,
                                 child: ElevatedButton(
-                                  onPressed: state.isTeacherLive ? _toggleJoinSession : null,
+                                  onPressed: _isTeacherLive ? _toggleJoinSession : null,
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: state.isTeacherLive
+                                    backgroundColor: _isTeacherLive
                                         ? (isJoinLocked
                                             ? const Color(0xFFD97706)
                                             : AppColors.brandMint)
                                         : Colors.white.withValues(alpha: 0.08),
-                                    foregroundColor: state.isTeacherLive
+                                    foregroundColor: _isTeacherLive
                                         ? (isJoinLocked
                                             ? Colors.white
                                             : AppColors.brandDarkNavy)
@@ -675,7 +1139,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(14),
                                       side: BorderSide(
-                                        color: state.isTeacherLive
+                                        color: _isTeacherLive
                                             ? Colors.transparent
                                             : Colors.white.withValues(alpha: 0.12),
                                       ),
@@ -686,13 +1150,13 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(
-                                        state.isTeacherLive
+                                        _isTeacherLive
                                             ? (isJoinLocked
                                                 ? Icons.lock_clock_rounded
                                                 : Icons.meeting_room_rounded)
                                             : Icons.hourglass_top_rounded,
                                         size: 20,
-                                        color: state.isTeacherLive
+                                        color: _isTeacherLive
                                             ? (isJoinLocked
                                                 ? Colors.white
                                                 : AppColors.brandDarkNavy)
@@ -701,7 +1165,7 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                       const SizedBox(width: 8),
                                       Flexible(
                                         child: Text(
-                                          state.isTeacherLive
+                                          _isTeacherLive
                                               ? (isPrivateOccupied
                                                   ? 'Sesi Privat Sedang Berlangsung'
                                                   : (isHalaqohFull
@@ -712,11 +1176,11 @@ class _StudentHomeScreenState extends ConsumerState<StudentHomeScreen> {
                                           overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.plusJakartaSans(
                                             fontSize: 14.5,
-                                            fontWeight: state.isTeacherLive
+                                            fontWeight: _isTeacherLive
                                                 ? FontWeight.w800
                                                 : FontWeight.w600,
                                             letterSpacing: 0.2,
-                                            color: state.isTeacherLive
+                                            color: _isTeacherLive
                                                 ? (isJoinLocked
                                                     ? Colors.white
                                                     : AppColors.brandDarkNavy)

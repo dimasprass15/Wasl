@@ -216,6 +216,47 @@ class SupabaseService {
   }
 
   // ============================================================================
+  // EDGE FUNCTION UNTUK ORKESTRASI KELAS (TOKEN & SESSION)
+  // ============================================================================
+  
+  static Future<Map<String, dynamic>> invokeTalaqqiOrchestrator({
+    required String action,
+    required String orgId,
+    String? guruName,
+    String? santriName,
+    String? classType,
+    String? halaqohTitle,
+  }) async {
+    if (!_isInitialized || _client == null) {
+      throw Exception('SupabaseService belum diinisialisasi!');
+    }
+
+    try {
+      final response = await _client!.functions.invoke(
+        'talaqqi_orchestrator',
+        body: {
+          'action': action,
+          'orgId': orgId,
+          if (guruName != null) 'guruName': guruName,
+          if (santriName != null) 'santriName': santriName,
+          if (classType != null) 'classType': classType,
+          if (halaqohTitle != null) 'halaqohTitle': halaqohTitle,
+        },
+      );
+
+      if (response.status != 200) {
+        final errorData = response.data;
+        throw Exception(errorData['error'] ?? 'Gagal memanggil Edge Function');
+      }
+
+      return Map<String, dynamic>.from(response.data as Map);
+    } catch (e) {
+      debugPrint('[Wasl] invokeTalaqqiOrchestrator Error: $e');
+      rethrow;
+    }
+  }
+
+  // ============================================================================
   // REAL-TIME TALAQQI SESSION & MUSHAF SYNCHRONIZATION (GURU & SANTRI 1-CODE BINDING)
   // ============================================================================
   static final Map<String, RealtimeChannel> _activeChannels = {};

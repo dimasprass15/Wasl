@@ -20,7 +20,7 @@ const RESOURCES = {"assets/AssetManifest.bin": "c55feb45ca16985444919f0fe7a7d183
 "assets/assets/version.json": "26f622bc7c823b02aacc0c6d6c17532a",
 "assets/FontManifest.json": "53f7ee2232faed8207e5154d0ea5f3ff",
 "assets/fonts/MaterialIcons-Regular.otf": "7b4d68bf3dba668af369af08e60e208b",
-"assets/NOTICES": "82252dcdf552e4b59a5eb6dc517e6540",
+"assets/NOTICES": "10061d71a8eb4bfc8e5f10a6ac22cc91",
 "assets/packages/cupertino_icons/assets/CupertinoIcons.ttf": "825e75415ebd366b740bb49659d7a5c6",
 "assets/packages/pdfrx/assets/pdfium.wasm": "e45b1bd7c49fb3c1b265367302856ed6",
 "assets/packages/pdfrx/assets/pdfium_client.js": "9ef7c314155dc36c966ef89df070dfd2",
@@ -37,17 +37,17 @@ const RESOURCES = {"assets/AssetManifest.bin": "c55feb45ca16985444919f0fe7a7d183
 "canvaskit/skwasm.wasm": "1c93738510f202d9ff44d36a4760126b",
 "favicon.png": "8c68f6f9b61e747f4f408855bc408670",
 "flutter.js": "83d881c1dbb6d6bcd6b42e274605b69c",
-"flutter_bootstrap.js": "18a59abaa294718e47cfd450fbba8d45",
+"flutter_bootstrap.js": "a5bf63e0e1f8aaac716dd61bdd78f9aa",
 "icons/Icon-192.png": "d216dd295d89ab5c346a84f2451d2124",
 "icons/Icon-512.png": "8796a13c5b1d30f3b856d1a087e05300",
 "icons/Icon-maskable-192.png": "68d6445a3aa01c579a17e935fb224a1e",
 "icons/Icon-maskable-512.png": "48826fbe7bd3f0ded4f2d92bab1a3200",
-"index.html": "9db4f98e74a6e8cf2dddd8d526077507",
-"/": "9db4f98e74a6e8cf2dddd8d526077507",
-"main.dart.js": "56af27259a01fce3ecefa10e34bf3a45",
+"index.html": "c4233f26040571e3257eb1a1f9ddd205",
+"/": "c4233f26040571e3257eb1a1f9ddd205",
+"main.dart.js": "cd9ad73c3dea51fcae17841764674aff",
 "manifest.json": "ef90b7514c0c83192f8b8f261e3f1dea",
 "robots.txt": "01db4f4d643553ccda232eac1c55b0b1",
-"version.json": "d2ccb8a93d45ef738ea1b70d36d6af81"};
+"version.json": "bf7d96cb81f5bbfb32db680cef273d35"};
 // The application shell files that are downloaded before a service worker can
 // start.
 const CORE = ["main.dart.js",
