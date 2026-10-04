@@ -19,7 +19,7 @@ serve(async (req) => {
 
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '' 
+      Deno.env.get('SUPABASE_ANON_KEY') ?? '' 
     )
 
     // ==========================================
@@ -30,23 +30,24 @@ serve(async (req) => {
       { p_org_id: orgId }
     );
 
-    let livekitUrl = '';
-    let livekitApiKey = '';
-    let livekitApiSecret = '';
-
-    if (serverData && serverData.success === true && serverData.primary_server) {
-      livekitUrl = serverData.primary_server.livekit_url;
-      livekitApiKey = serverData.primary_server.livekit_api_key;
-      livekitApiSecret = serverData.primary_server.livekit_api_secret;
-    } else {
-      // Fallback default LiveKit Cloud Singapore jika tidak ada di DB
-      livekitUrl = 'wss://waslapp-q3ms9266.livekit.cloud';
-      livekitApiKey = 'API3VTypiDxqVns';
-      livekitApiSecret = 'yb4OICnsft1kYuV0N6ObUS49ffysY3U0fiLsb7KXKQIB';
+    if (serverError) {
+      throw new Error(`RPC Error: ${serverError.message}`);
     }
 
+    if (!serverData || !serverData.success) {
+      throw new Error(`Data server tidak ditemukan untuk Org ID: ${orgId}`);
+    }
+
+    if (!serverData.primary_server) {
+      throw new Error(`Organisasi ini belum di-assign ke Server LiveKit (Primary Server NULL). Silakan cek Dashboard Admin.`);
+    }
+
+    let livekitUrl = serverData.primary_server.livekit_url;
+    let livekitApiKey = serverData.primary_server.livekit_api_key;
+    let livekitApiSecret = serverData.primary_server.livekit_api_secret;
+
     if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
-      throw new Error('Gagal mendapatkan kredensial Server LiveKit');
+      throw new Error(`Gagal mendapatkan kredensial Server LiveKit. Data DB: ${JSON.stringify(serverData)}`);
     }
 
     // ==========================================
@@ -56,7 +57,8 @@ serve(async (req) => {
       if (!guruName) throw new Error('guruName wajib diisi');
 
       const sessionId = crypto.randomUUID().replace(/-/g, '').substring(0, 8);
-      const roomName = `halaqoh_${orgId}_${sessionId}`;
+      const prefix = classType === 'private' ? 'private' : 'halaqoh';
+      const roomName = `${prefix}_${orgId}_${sessionId}`;
 
       const { data: sessionData, error: sessionError } = await supabaseClient
         .from('talaqqi_sessions')
@@ -113,6 +115,7 @@ serve(async (req) => {
         .from('talaqqi_sessions')
         .select('room_name, is_live')
         .eq('org_id', orgId)
+        .eq('class_type', classType || 'halaqoh')
         .eq('is_live', true)
         .single();
         

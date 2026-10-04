@@ -744,6 +744,19 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
                   }
                 }
               }
+
+              if (widget.isGuru && isSantri) {
+                _isRemoteSantriOnline = true;
+                final sName = event.participant.name.isNotEmpty ? event.participant.name : 'Santri';
+                _upsertHalaqohParticipant(
+                  rawId: event.participant.identity,
+                  name: sName,
+                  isOnline: true,
+                );
+                if (widget.classType == 'private') {
+                  _setPrivateOccupied(true, studentName: _privatePresentSantriName());
+                }
+              }
             });
           }
         })
@@ -829,6 +842,11 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
             } else if (!isLocal && !event.publication.subscribed) {
               unawaited(event.publication.subscribe());
             }
+
+            if (widget.isGuru && !isLocal && event.participant.identity.startsWith('santri')) {
+              _isRemoteSantriOnline = true;
+            }
+
             setState(() {});
           }
         })
@@ -1062,16 +1080,21 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
             'is_guru': true,
           });
           _broadcastLivekitData({
-            '_event': 'teacher_rejoined',
-            'request_media': true,
+            '_event': 'camera_toggle',
+            'camera_on': true,
+            'is_guru': true,
           });
+          
           unawaited(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 400));
-            if (!mounted || _livekitRoom == null) return;
-            await _adoptExistingPrivateSantri(_livekitRoom!);
-            await Future<void>.delayed(const Duration(milliseconds: 1200));
-            if (!mounted || _livekitRoom == null) return;
-            await _adoptExistingPrivateSantri(_livekitRoom!);
+            for (int i = 0; i < 3; i++) {
+              await Future<void>.delayed(Duration(milliseconds: 500 + (i * 500)));
+              if (!mounted || _livekitRoom == null) return;
+              _broadcastLivekitData({
+                '_event': 'teacher_rejoined',
+                'request_media': true,
+              });
+              await _adoptExistingPrivateSantri(_livekitRoom!);
+            }
           }());
         } catch (e) {
           debugPrint('[Wasl LiveKit] Auto-enable teacher camera error: $e');

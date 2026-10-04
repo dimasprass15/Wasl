@@ -252,6 +252,17 @@ class SupabaseService {
       return Map<String, dynamic>.from(response.data as Map);
     } catch (e) {
       debugPrint('[Wasl] invokeTalaqqiOrchestrator Error: $e');
+      if (e.runtimeType.toString() == 'FunctionException') {
+        final dynamic err = e; // Use dynamic to access fields without strict typing if import is missing
+        final details = err.details;
+        String msg = err.reasonPhrase ?? 'Edge Function Error';
+        if (details is Map && details['error'] != null) {
+          msg = details['error'].toString();
+        } else if (details != null) {
+          msg = details.toString();
+        }
+        throw Exception(msg);
+      }
       rethrow;
     }
   }
