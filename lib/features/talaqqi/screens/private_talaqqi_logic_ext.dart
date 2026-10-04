@@ -157,7 +157,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
         if (!_isTeacherReconnecting) {
           setState(() {
             _isRemoteGuruLive = false;
-            _isRemoteGuruCameraOn = false;
+            // JANGAN mengubah _isRemoteGuruCameraOn = false
             // JANGAN set _remoteVideoTrack = null agar saat reconnect tidak perlu re-render VideoTrackRenderer
             _isTeacherReconnecting = true;
             _teacherDisconnectedSeconds = (diff / 1000).floor();
