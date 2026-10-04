@@ -82,7 +82,7 @@ serve(async (req) => {
           room_name: roomName,
           is_live: true,
           class_type: classType || 'halaqoh',
-          halaqoh_title: halaqohTitle || 'Kelas Halaqoh',
+          halaqoh_title: halaqohTitle || (classType === 'private' ? 'Kelas Private' : 'Kelas Halaqoh'),
           updated_at: new Date().toISOString()
         })
         .select()
