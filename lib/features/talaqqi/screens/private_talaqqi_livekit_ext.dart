@@ -1168,6 +1168,13 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
               });
               await _adoptExistingPrivateSantri(_livekitRoom!);
             }
+            if (mounted && widget.classType == 'private' && !_isRemoteSantriOnline) {
+              _clearPrivateSantriLocally();
+              await SupabaseService.updateSessionOccupied(
+                orgId: _effectiveOrgId,
+                isOccupied: false,
+              );
+            }
           }());
         } catch (e) {
           debugPrint('[Wasl LiveKit] Auto-enable teacher camera error: $e');
