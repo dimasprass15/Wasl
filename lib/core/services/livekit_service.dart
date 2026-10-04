@@ -74,13 +74,6 @@ class LivekitService {
           noiseSuppression: true,
           autoGainControl: true,
         ),
-        defaultAudioPublishOptions: AudioPublishOptions(
-          dtx: true, // Discontinuous Transmission: Hemat kuota saat diam
-          red: true, // Redundant Audio Data: Anti putus-putus saat packet loss
-        ),
-        defaultVideoPublishOptions: VideoPublishOptions(
-          simulcast: !kIsWeb, // Simulcast: Memungkinkan server memilih resolusi video otomatis sesuai sinyal penerima
-        ),
       ),
     );
 
