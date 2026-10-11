@@ -32348,7 +32348,7 @@ f=t.N
 n=A.u(f,f)
 J.du(n,"action",a)
 J.du(n,"orgId",a2)
-if(a0!=null)J.du(n,"guruName",a0)
+J.du(n,"guruName",a0)
 if(a3!=null)J.du(n,"santriName",a3)
 J.du(n,"classType",b)
 if(a1!=null)J.du(n,"halaqohTitle",a1)
@@ -33639,7 +33639,7 @@ A.bn().$1(u.O)
 b2=d4.a
 b5=b2.r
 b6=b5?"start_class":"join_class"
-b7=b5?b2.c:null
+b7=b2.c
 b5=!b5?b2.e:null
 s=15
 return A.c(A.Zs(b6,b2.w,b7,b2.x,m,b5),$async$kI)
@@ -35487,7 +35487,7 @@ A.bn().$1(u.O)
 b1=d0.a
 b4=b1.r
 b5=b4?"start_class":"join_class"
-b6=b4?b1.c:null
+b6=b1.c
 b4=!b4?b1.e:null
 s=16
 return A.c(A.Zs(b5,b1.w,b6,null,l,b4),$async$hp)

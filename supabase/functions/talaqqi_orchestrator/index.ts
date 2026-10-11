@@ -61,17 +61,21 @@ serve(async (req) => {
 
       let roomName = '';
 
-      const { data: existingSession, error: existingError } = await supabaseClient
+      let existingQuery = supabaseClient
         .from('talaqqi_sessions')
         .select('room_name, is_live')
         .eq('org_id', orgId)
-        .eq('teacher_name', guruName)
-        .eq('class_type', classType || 'halaqoh')
-        .eq('is_live', true)
+        .eq('is_live', true);
+
+      if (classType) {
+        existingQuery = existingQuery.eq('class_type', classType);
+      }
+
+      const { data: existingSession } = await existingQuery
         .limit(1)
         .maybeSingle();
 
-      if (existingSession && existingSession.is_live && existingSession.room_name) {
+      if (existingSession && existingSession.is_live && existingSession.room_name && !existingSession.room_name.endsWith('_closed')) {
         roomName = existingSession.room_name;
       } else {
         const sessionId = crypto.randomUUID().replace(/-/g, '').substring(0, 8);
@@ -130,17 +134,21 @@ serve(async (req) => {
     else if (action === 'join_class') {
       if (!santriName) throw new Error('santriName wajib diisi');
 
-      const { data: sessionData, error: sessionError } = await supabaseClient
+      let query = supabaseClient
         .from('talaqqi_sessions')
-        .select('room_name, is_live')
+        .select('room_name, is_live, class_type')
         .eq('org_id', orgId)
-        .eq('teacher_name', guruName)
-        .eq('class_type', classType || 'halaqoh')
-        .eq('is_live', true)
+        .eq('is_live', true);
+
+      if (classType) {
+        query = query.eq('class_type', classType);
+      }
+
+      const { data: sessionData, error: sessionError } = await query
         .limit(1)
         .maybeSingle();
         
-      if (sessionError || !sessionData || !sessionData.is_live) {
+      if (sessionError || !sessionData || !sessionData.is_live || !sessionData.room_name || sessionData.room_name.endsWith('_closed')) {
         return new Response(
           JSON.stringify({ error: 'Ustadz belum membuka kelas. Silakan tunggu.' }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }

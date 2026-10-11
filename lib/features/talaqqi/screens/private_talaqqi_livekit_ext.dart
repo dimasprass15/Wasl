@@ -541,7 +541,7 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
         final response = await SupabaseService.invokeTalaqqiOrchestrator(
           action: widget.isGuru ? 'start_class' : 'join_class',
           orgId: effectiveOrgId,
-          guruName: widget.isGuru ? widget.guruName : null,
+          guruName: widget.guruName,
           santriName: !widget.isGuru ? widget.santriName : null,
           classType: widget.classType,
           halaqohTitle: null,
