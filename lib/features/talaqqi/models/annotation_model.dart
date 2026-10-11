@@ -25,8 +25,8 @@ class NormalizedPoint {
   });
 
   Map<String, dynamic> toJson() => {
-        'x': nx,
-        'y': ny,
+        'x': ((nx * 10000).round()) / 10000,
+        'y': ((ny * 10000).round()) / 10000,
       };
 
   factory NormalizedPoint.fromJson(Map<String, dynamic> json) {
@@ -73,8 +73,8 @@ class LaserPointerData {
   Color get color => Color(colorValue);
 
   Map<String, dynamic> toJson() => {
-        'x': nx,
-        'y': ny,
+        'x': ((nx * 10000).round()) / 10000,
+        'y': ((ny * 10000).round()) / 10000,
         if (ayahNumber != null) 'a': ayahNumber,
         if (surahNumber != null) 's': surahNumber,
         'act': isActive,
@@ -125,7 +125,7 @@ class DrawingStroke {
         'id': id,
         'pts': points.map((p) => p.toJson()).toList(),
         'c': colorValue,
-        'w': strokeWidth,
+        'w': ((strokeWidth * 10).round()) / 10,
         't': toolType.name,
         if (ayahNumber != null) 'a': ayahNumber,
         if (surahNumber != null) 's': surahNumber,

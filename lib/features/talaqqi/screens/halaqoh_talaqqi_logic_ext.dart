@@ -382,25 +382,36 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
   void _applyAnnotationSync(Map<String, dynamic> data) {
     if (!mounted || widget.isGuru) return;
     final action = data['annotation_action'] as String?;
-    setState(() {
-      if ((action == 'start_stroke' || action == 'update_stroke') && data['stroke'] != null) {
+
+    if (action == 'start_stroke' || action == 'update_stroke') {
+      if (data['stroke'] != null) {
         _currentDrawingStroke = DrawingStroke.fromJson(Map<String, dynamic>.from(data['stroke']));
-      } else if (action == 'add_stroke' && data['stroke'] != null) {
+        _canvasUpdateNotifier.value++;
+      }
+      return;
+    }
+
+    setState(() {
+      if (action == 'add_stroke' && data['stroke'] != null) {
         final newStroke = DrawingStroke.fromJson(Map<String, dynamic>.from(data['stroke']));
         _drawingStrokes.removeWhere((s) => s.id == newStroke.id);
         _drawingStrokes.add(newStroke);
         _currentDrawingStroke = null;
+        _canvasUpdateNotifier.value++;
       } else if (action == 'erase_stroke' && data['erased_id'] != null) {
         _drawingStrokes.removeWhere((s) => s.id == data['erased_id']);
+        _canvasUpdateNotifier.value++;
       } else if (action == 'clear_all') {
         _drawingStrokes.clear();
         _currentDrawingStroke = null;
+        _canvasUpdateNotifier.value++;
       } else if (action == 'full_sync' && data['all_strokes'] != null) {
         final list = (data['all_strokes'] as List<dynamic>)
             .map((s) => DrawingStroke.fromJson(Map<String, dynamic>.from(s)))
             .toList();
         _drawingStrokes = list;
         _currentDrawingStroke = null;
+        _canvasUpdateNotifier.value++;
       }
     });
   }
@@ -1102,7 +1113,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         _broadcastLivekitData({
           '_event': 'laser_pointer',
           ...laser.toJson(),
-        });
+        }, reliable: false);
       }
     }
   }
@@ -1119,14 +1130,13 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
           if (_activeLaserData!.surahNumber != null) 's': _activeLaserData!.surahNumber,
           'c': _activeLaserData!.colorValue,
           't': DateTime.now().millisecondsSinceEpoch,
-        });
+        }, reliable: true);
       }
       _laserFadeTimer?.cancel();
       _laserFadeTimer = Timer(const Duration(milliseconds: 600), () {
         if (mounted) {
-          setState(() {
-            _activeLaserData = null;
-          });
+          _activeLaserData = null;
+          _canvasUpdateNotifier.value++;
         }
       });
     }
@@ -1134,15 +1144,14 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
 
   void _onStrokeStart(DrawingStroke stroke) {
     _onUserInteracted();
-    setState(() {
-      _currentDrawingStroke = stroke;
-    });
+    _currentDrawingStroke = stroke;
+    _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       _broadcastLivekitData({
         '_event': 'talaqqi_annotation',
         'annotation_action': 'start_stroke',
         'stroke': stroke.toJson(),
-      });
+      }, reliable: false);
     }
   }
 
@@ -1151,13 +1160,13 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     _canvasUpdateNotifier.value++;
     if (widget.isGuru) {
       final now = DateTime.now().millisecondsSinceEpoch;
-      if (now - _lastStrokeBroadcastTime > 40) {
+      if (now - _lastStrokeBroadcastTime > 33) {
         _lastStrokeBroadcastTime = now;
         _broadcastLivekitData({
           '_event': 'talaqqi_annotation',
           'annotation_action': 'update_stroke',
           'stroke': stroke.toJson(),
-        });
+        }, reliable: false);
       }
     }
   }
@@ -1166,6 +1175,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     setState(() {
       _drawingStrokes.add(stroke);
       _currentDrawingStroke = null;
+      _canvasUpdateNotifier.value++;
     });
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
@@ -1177,7 +1187,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         '_event': 'talaqqi_annotation',
         'annotation_action': 'add_stroke',
         'stroke': stroke.toJson(),
-      });
+      }, reliable: true);
     }
   }
 
@@ -1185,6 +1195,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     _onUserInteracted();
     setState(() {
       _drawingStrokes.removeWhere((s) => s.id == strokeId);
+      _canvasUpdateNotifier.value++;
     });
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
@@ -1196,7 +1207,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         '_event': 'talaqqi_annotation',
         'annotation_action': 'erase_stroke',
         'erased_id': strokeId,
-      });
+      }, reliable: true);
     }
   }
 
@@ -1215,6 +1226,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
           removed = _drawingStrokes.removeAt(index);
         }
       }
+      _canvasUpdateNotifier.value++;
     });
 
     if (removed != null && widget.isGuru) {
@@ -1227,7 +1239,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         '_event': 'talaqqi_annotation',
         'annotation_action': 'erase_stroke',
         'erased_id': removed!.id,
-      });
+      }, reliable: true);
     }
   }
 
@@ -1240,6 +1252,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         _drawingStrokes.removeWhere((s) => s.surahNumber == _currentSurahNumber);
       }
       _currentDrawingStroke = null;
+      _canvasUpdateNotifier.value++;
     });
     if (widget.isGuru) {
       SupabaseService.syncTalaqqiAnnotation(
@@ -1251,7 +1264,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         '_event': 'talaqqi_annotation',
         'annotation_action': 'full_sync',
         'all_strokes': _drawingStrokes.map((s) => s.toJson()).toList(),
-      });
+      }, reliable: true);
     }
   }
 

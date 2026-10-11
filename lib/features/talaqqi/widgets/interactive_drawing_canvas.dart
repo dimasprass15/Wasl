@@ -66,8 +66,9 @@ class InteractiveDrawingCanvas extends StatelessWidget {
     }
 
     final double effectiveWidth = currentTool == AnnotationToolType.highlighter ? (strokeWidth * 3.5).clamp(14.0, 28.0) : strokeWidth;
+    final strokeId = 'strk_${DateTime.now().microsecondsSinceEpoch}_${(1000 + (normPoint.nx * 9000).toInt())}';
     final newStroke = DrawingStroke(
-      id: 'stroke__',
+      id: strokeId,
       points: [normPoint],
       colorValue: selectedColor.toARGB32(),
       strokeWidth: effectiveWidth,
@@ -235,7 +236,15 @@ class DrawingBackgroundPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant DrawingBackgroundPainter oldDelegate) => true;
+  bool shouldRepaint(covariant DrawingBackgroundPainter oldDelegate) {
+    if (identical(oldDelegate.strokes, strokes)) return false;
+    if (oldDelegate.strokes.length != strokes.length) return true;
+    for (int i = 0; i < strokes.length; i++) {
+      if (oldDelegate.strokes[i].id != strokes[i].id) return true;
+      if (oldDelegate.strokes[i].points.length != strokes[i].points.length) return true;
+    }
+    return false;
+  }
 }
 
 class DrawingForegroundPainter extends CustomPainter {
@@ -284,5 +293,8 @@ class DrawingForegroundPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant DrawingForegroundPainter oldDelegate) => true;
+  bool shouldRepaint(covariant DrawingForegroundPainter oldDelegate) {
+    return oldDelegate.currentStroke != currentStroke ||
+        oldDelegate.laserData != laserData;
+  }
 }

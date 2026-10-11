@@ -2,11 +2,11 @@ part of 'halaqoh_talaqqi_screen.dart';
 
 extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
 
-  void _broadcastLivekitData(Map<String, dynamic> payload) {
+  void _broadcastLivekitData(Map<String, dynamic> payload, {bool reliable = true}) {
     if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
       try {
         final bytes = utf8.encode(jsonEncode(payload));
-        _livekitRoom!.localParticipant!.publishData(bytes, reliable: true);
+        _livekitRoom!.localParticipant!.publishData(bytes, reliable: reliable);
       } catch (e) {
         debugPrint('[Wasl LiveKit Data] Send Error: $e');
       }
@@ -324,19 +324,17 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
           if (!widget.isGuru) {
             final laser = LaserPointerData.fromJson(data);
             _laserFadeTimer?.cancel();
-            setState(() {
-              if (laser.isActive) {
-                _activeLaserData = laser;
-              } else {
-                _laserFadeTimer = Timer(const Duration(milliseconds: 600), () {
-                  if (mounted) {
-                    setState(() {
-                      _activeLaserData = null;
-                    });
-                  }
-                });
-              }
-            });
+            if (laser.isActive) {
+              _activeLaserData = laser;
+              _canvasUpdateNotifier.value++;
+            } else {
+              _laserFadeTimer = Timer(const Duration(milliseconds: 600), () {
+                if (mounted) {
+                  _activeLaserData = null;
+                  _canvasUpdateNotifier.value++;
+                }
+              });
+            }
           }
           break;
 

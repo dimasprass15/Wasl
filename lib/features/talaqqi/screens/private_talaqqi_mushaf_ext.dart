@@ -694,14 +694,6 @@ extension _PrivateTalaqqiScreenMushafExt on _PrivateTalaqqiScreenState {
                 : 120.0;
             final physicalHeight = virtualHeight * scale;
 
-            final ayatStrokes = _drawingStrokes
-                .where((s) =>
-                    s.surahNumber == _currentSurahNumber &&
-                    s.ayahNumber == ayat.ayat)
-                .toList();
-            final currentStrokeIsForThisAyah = _currentDrawingStroke?.surahNumber == _currentSurahNumber &&
-                _currentDrawingStroke?.ayahNumber == ayat.ayat;
-
             return Container(
               margin: const EdgeInsets.only(bottom: 12),
               width: cardWidth,
@@ -754,6 +746,14 @@ extension _PrivateTalaqqiScreenMushafExt on _PrivateTalaqqiScreenState {
                             child: ValueListenableBuilder<int>(
                               valueListenable: _canvasUpdateNotifier,
                               builder: (context, _, __) {
+                                final ayatStrokes = _drawingStrokes
+                                    .where((s) =>
+                                        s.surahNumber == _currentSurahNumber &&
+                                        s.ayahNumber == ayat.ayat)
+                                    .toList();
+                                final currentStrokeIsForThisAyah = _currentDrawingStroke?.surahNumber == _currentSurahNumber &&
+                                    _currentDrawingStroke?.ayahNumber == ayat.ayat;
+
                                 return InteractiveDrawingCanvas(
                                   strokes: ayatStrokes,
                                   currentStroke: currentStrokeIsForThisAyah ? _currentDrawingStroke : null,
