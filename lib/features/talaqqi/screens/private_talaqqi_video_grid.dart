@@ -11,6 +11,10 @@ extension _PrivateTalaqqiScreenVideoGrid on _PrivateTalaqqiScreenState {
       final sName = p.name.isNotEmpty ? p.name : 'Santri';
       _markPrivateSantriPresent(rawId: p.identity, name: sName);
       for (final pub in p.videoTrackPublications) {
+        if (!pub.subscribed) {
+          // Subscribe ke track santri agar guru bisa melihat kamera santri
+          unawaited(pub.subscribe());
+        }
         if (pub.subscribed && pub.track is VideoTrack) {
           _remoteVideoTrack = pub.track as VideoTrack;
           _isRemoteSantriCameraOn = true;

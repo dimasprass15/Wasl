@@ -1,5 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from 'npm:@supabase/supabase-js@2.45.6'
 import { AccessToken } from 'npm:livekit-server-sdk'
 
 const corsHeaders = {
@@ -17,10 +17,13 @@ serve(async (req) => {
 
     if (!orgId) throw new Error('orgId wajib diisi');
 
+    // Wasl: Privacy-first auth – tidak menggunakan Supabase Auth user JWT.
+    // Keamanan dijamin oleh --no-verify-jwt saat deploy + validasi orgId di DB.
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '' 
-    )
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY') ?? ''
+    );
+
 
     // ==========================================
     // 0. AMBIL SERVER LIVEKIT DINAMIS DARI DATABASE
@@ -58,10 +61,11 @@ serve(async (req) => {
 
       let roomName = '';
 
-      const { data: existingSession } = await supabaseClient
+      const { data: existingSession, error: existingError } = await supabaseClient
         .from('talaqqi_sessions')
         .select('room_name, is_live')
         .eq('org_id', orgId)
+        .eq('teacher_name', guruName)
         .eq('class_type', classType || 'halaqoh')
         .eq('is_live', true)
         .limit(1)
@@ -130,6 +134,7 @@ serve(async (req) => {
         .from('talaqqi_sessions')
         .select('room_name, is_live')
         .eq('org_id', orgId)
+        .eq('teacher_name', guruName)
         .eq('class_type', classType || 'halaqoh')
         .eq('is_live', true)
         .limit(1)

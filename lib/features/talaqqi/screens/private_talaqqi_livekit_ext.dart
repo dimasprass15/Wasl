@@ -1101,6 +1101,10 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
           _remoteConnectionQuality = p.connectionQuality;
           if (p.name.isNotEmpty) _remoteGuruName = p.name;
           for (final pub in p.videoTrackPublications) {
+            if (!pub.subscribed) {
+              // Pastikan track remote guru di-subscribe agar santri bisa melihat kamera guru
+              unawaited(pub.subscribe());
+            }
             if (pub.subscribed && pub.track is VideoTrack) {
               _remoteVideoTrack = pub.track as VideoTrack;
               _isRemoteGuruCameraOn = true;

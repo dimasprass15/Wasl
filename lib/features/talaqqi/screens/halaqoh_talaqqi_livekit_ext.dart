@@ -761,6 +761,9 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                   event.participant.identity == room.localParticipant!.identity);
             if (isLocal && event.publication.track is VideoTrack) {
               _localVideoTrack = event.publication.track as VideoTrack;
+            } else if (!isLocal && !event.publication.subscribed) {
+              // Subscribe ke track remote agar TrackSubscribedEvent terpicu
+              unawaited(event.publication.subscribe());
             }
             setState(() {});
           }
@@ -997,6 +1000,10 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
           if (p.name.isNotEmpty) _remoteGuruName = p.name;
         }
         for (final pub in p.videoTrackPublications) {
+          if (!pub.subscribed) {
+            // Pastikan semua track remote di-subscribe
+            unawaited(pub.subscribe());
+          }
           if (pub.subscribed && pub.track is VideoTrack) {
             if (!widget.isGuru && isGuru) {
               _remoteVideoTrack = pub.track as VideoTrack;
