@@ -22,7 +22,7 @@ serve(async (req) => {
   }
 
   try {
-    const { action, orgId, guruName, santriName, classType, halaqohTitle, roomName: reqRoomName } = await req.json()
+    const { action, orgId, guruName, santriName, classType, halaqohTitle, roomName: reqRoomName, deviceId } = await req.json()
 
     if (!orgId) throw new Error('orgId wajib diisi');
 
@@ -32,6 +32,38 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_ANON_KEY') ?? ''
     );
+
+    // ==========================================
+    // VALIDASI OTORITAS USTADZ
+    // ==========================================
+    if (['start_class', 'end_class', 'mute_all', 'unmute_all'].includes(action)) {
+      if (!deviceId) {
+        throw new Error('Device ID wajib disertakan untuk menjalankan aksi ustadz.');
+      }
+
+      // Periksa apakah ada perangkat ustadz yang terdaftar untuk organisasi ini
+      const { count: totalOrgDevices } = await supabaseClient
+        .from('teacher_devices')
+        .select('*', { count: 'exact', head: true })
+        .eq('org_id', orgId);
+
+      if ((totalOrgDevices ?? 0) > 0) {
+        const { data: deviceRecord } = await supabaseClient
+          .from('teacher_devices')
+          .select('id, is_active')
+          .eq('org_id', orgId)
+          .eq('device_id', deviceId)
+          .eq('is_active', true)
+          .maybeSingle();
+
+        if (!deviceRecord) {
+          return new Response(
+            JSON.stringify({ error: 'Akses ditolak: Perangkat Anda belum terdaftar sebagai ustadz berlisensi untuk lembaga ini.' }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+          );
+        }
+      }
+    }
 
 
     // ==========================================
@@ -167,6 +199,22 @@ serve(async (req) => {
     else if (action === 'join_class') {
       if (!santriName) throw new Error('santriName wajib diisi');
 
+      // Periksa masa aktif lisensi lembaga
+      const { data: orgData } = await supabaseClient
+        .from('organizations')
+        .select('is_active, expired_at')
+        .eq('id', orgId)
+        .maybeSingle();
+
+      if (orgData) {
+        if (!orgData.is_active || (orgData.expired_at && new Date(orgData.expired_at) < new Date())) {
+          return new Response(
+            JSON.stringify({ error: 'Masa aktif lisensi lembaga ini telah berakhir. Silakan hubungi admin.' }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+          );
+        }
+      }
+
       let query = supabaseClient
         .from('talaqqi_sessions')
         .select('room_name, is_live, class_type')
@@ -189,7 +237,36 @@ serve(async (req) => {
       }
 
       const roomName = sessionData.room_name;
+      const effectiveClassType = (sessionData.class_type || classType || 'halaqoh').toLowerCase();
       const identity = `santri_${santriName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+
+      // ─────────────────────────────────────────────────────────────
+      // Server-Side 1-on-1 Gating untuk Kelas Private:
+      // Mencegah dua santri masuk ke room yang sama secara bersamaan (anti race-condition & deep-link bypass)
+      // ─────────────────────────────────────────────────────────────
+      if (effectiveClassType === 'private') {
+        try {
+          const roomSvc = createRoomServiceClient(livekitUrl, livekitApiKey, livekitApiSecret);
+          const participants = await roomSvc.listParticipants(roomName);
+          const otherSantri = (participants || []).find(
+            (p) => p.identity && p.identity.startsWith('santri_') && p.identity !== identity
+          );
+          if (otherSantri) {
+            const occName = otherSantri.name || 'santri lain';
+            return new Response(
+              JSON.stringify({
+                error: `Sesi privat sedang berlangsung dengan ${occName}. Mohon menunggu giliran Anda.`,
+                isOccupied: true,
+                occupiedBy: occName,
+              }),
+              { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+            );
+          }
+        } catch (occErr) {
+          console.warn('[join_class] Warning saat cek okupansi private room (room mungkin baru/belum ada):', occErr);
+        }
+      }
+
       const at = new AccessToken(livekitApiKey, livekitApiSecret, {
         identity: identity,
         name: santriName,

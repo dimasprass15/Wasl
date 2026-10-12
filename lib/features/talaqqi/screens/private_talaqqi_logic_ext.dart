@@ -227,6 +227,13 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
       final now = DateTime.now().millisecondsSinceEpoch;
       final diff = now - _lastTeacherHeartbeatReceivedTime;
 
+      // Jika tidak ada detak sinyal dari Ustadz lebih dari 90 detik, akhiri sesi otomatis
+      if (diff > 90000) {
+        _reconnectTimer?.cancel();
+        _handleSessionEndedByTeacher(force: true);
+        return;
+      }
+
       // Jika tidak ada detak sinyal dari Ustadz lebih dari 15 detik
       if (diff > 15000) {
         if (!_isTeacherReconnecting) {
@@ -241,6 +248,10 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
           _reconnectTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
             if (mounted) {
               setState(() => _teacherDisconnectedSeconds++);
+              if (_teacherDisconnectedSeconds >= 90) {
+                timer.cancel();
+                _handleSessionEndedByTeacher(force: true);
+              }
             } else {
               timer.cancel();
             }

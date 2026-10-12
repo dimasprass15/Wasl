@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,7 +23,11 @@ class DeviceService {
 
     try {
       if (kIsWeb) {
-        generatedId = 'WEB-${const Uuid().v4().replaceAll('-', '').substring(0, 16)}';
+        final webInfo = await _deviceInfo.webBrowserInfo;
+        final rawFingerprint =
+            '${webInfo.userAgent ?? ''}_${webInfo.platform ?? ''}_${webInfo.hardwareConcurrency ?? 0}_${webInfo.vendor ?? ''}';
+        final hash = sha256.convert(utf8.encode(rawFingerprint)).toString().substring(0, 16);
+        generatedId = 'WEB-$hash';
       } else if (Platform.isAndroid) {
         final androidInfo = await _deviceInfo.androidInfo;
         // Menggunakan kombinasi Android ID & Serial Fingerprint

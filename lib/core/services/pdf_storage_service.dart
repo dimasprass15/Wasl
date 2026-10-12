@@ -5,6 +5,7 @@ import '../../features/talaqqi/models/pdf_session_model.dart';
 
 class PdfStorageService {
   static const String bucketName = 'talaqqi_pdfs';
+  static const int maxFileSizeBytes = 25 * 1024 * 1024; // Maksimal 25 MB
 
   /// Mengunggah file PDF ustadz ke Supabase Storage (sessions/{roomId}/{fileName})
   static Future<SessionPdfItem?> uploadSessionPdf({
@@ -13,6 +14,12 @@ class PdfStorageService {
     required Uint8List fileBytes,
   }) async {
     try {
+      if (fileBytes.isEmpty) {
+        throw Exception('File PDF kosong.');
+      }
+      if (fileBytes.lengthInBytes > maxFileSizeBytes) {
+        throw Exception('Ukuran file PDF melebihi batas maksimal 25 MB.');
+      }
       if (!SupabaseService.isInitialized) {
         debugPrint('[PdfStorage] Supabase belum aktif, menggunakan mode lokal.');
         return SessionPdfItem(

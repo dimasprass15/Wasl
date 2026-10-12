@@ -13,11 +13,33 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
     }
   }
 
-  void _handleIncomingLivekitData(Map<String, dynamic> data) async {
+  void _handleIncomingLivekitData(Map<String, dynamic> data, {Participant? sender}) async {
     if (!mounted) return;
     final eventType = data['_event'] as String?;
 
     if (eventType != null) {
+      // Validasi otoritas pengirim: Hanya Ustadz yang berhak mengirim event kontrol sesi
+      final isSenderGuru = sender == null || sender.identity.toLowerCase().startsWith('guru');
+      const teacherOnlyEvents = {
+        'session_ended',
+        'session_update',
+        'teacher_away',
+        'teacher_rejoined',
+        'mute_all_command',
+        'mushaf_sync',
+        'pdf_sync',
+        'pdf_close',
+        'talaqqi_annotation',
+        'laser_pointer',
+        'mushaf_scroll',
+        'whiteboard_sync',
+        'screenshare_sync',
+      };
+
+      if (!isSenderGuru && teacherOnlyEvents.contains(eventType)) {
+        debugPrint('[Wasl Security] Mengabaikan event "$eventType" karena pengirim bukan Ustadz (${sender.identity})');
+        return;
+      }
       switch (eventType) {
         case 'session_update':
           if (!widget.isGuru) {
@@ -632,12 +654,60 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
         debugPrint('[Wasl LiveKit] Sukses terkoneksi!');
       } catch (e) {
         debugPrint('[Wasl Edge Function] Gagal konek: $e');
+        await releaseClaimedPrivateSeatIfSelf();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Gagal bergabung: $e')),
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (dialogCtx) => AlertDialog(
+              backgroundColor: const Color(0xFF0F172A),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: AppColors.brandGold.withValues(alpha: 0.3)),
+              ),
+              title: Row(
+                children: [
+                  const Icon(Icons.error_outline_rounded, color: Colors.amber, size: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Gagal Terhubung ke Kelas',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: Text(
+                e.toString().replaceAll('Exception: ', ''),
+                style: GoogleFonts.plusJakartaSans(color: Colors.white70, fontSize: 13),
+              ),
+              actions: [
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.pop(dialogCtx);
+                      Navigator.pop(context);
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.brandOceanic,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    child: Text(
+                      'Kembali ke Beranda',
+                      style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           );
         }
-        await releaseClaimedPrivateSeatIfSelf();
         return;
       }
 
@@ -776,13 +846,14 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
           }
         })
         ..on<DataReceivedEvent>((event) {
-          if (!widget.isGuru) {
+          final isSenderGuru = event.participant == null || event.participant!.identity.toLowerCase().startsWith('guru');
+          if (!widget.isGuru && isSenderGuru) {
             _recordTeacherHeartbeat();
           }
           try {
             final jsonStr = utf8.decode(event.data);
             final data = jsonDecode(jsonStr) as Map<String, dynamic>;
-            _handleIncomingLivekitData(data);
+            _handleIncomingLivekitData(data, sender: event.participant);
           } catch (e) {
             debugPrint('[Wasl LiveKit Data] Parse error: $e');
           }

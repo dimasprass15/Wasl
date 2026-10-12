@@ -91,7 +91,14 @@ class SupabaseService {
       }
     }
 
-    // Mock Offline Mode (Deterministic Fallback based on Code/Org)
+    // Mock Offline Mode (Hanya diizinkan pada kDebugMode untuk developer testing)
+    if (!kDebugMode) {
+      return {
+        'success': false,
+        'message': 'Gagal terhubung ke server Wasl. Pastikan koneksi internet Anda aktif.',
+      };
+    }
+
     await Future.delayed(const Duration(milliseconds: 400));
     final cleanCode = teacherCode.trim().toUpperCase();
     if (cleanCode.startsWith('GURU-') || cleanCode.length >= 6) {
@@ -167,7 +174,14 @@ class SupabaseService {
       }
     }
 
-    // Mock Offline Mode (Deterministic Fallback matching Teacher)
+    // Mock Offline Mode (Hanya diizinkan pada kDebugMode untuk developer testing)
+    if (!kDebugMode) {
+      return {
+        'success': false,
+        'message': 'Gagal terhubung ke server Wasl. Pastikan koneksi internet Anda aktif.',
+      };
+    }
+
     await Future.delayed(const Duration(milliseconds: 400));
     final cleanCode = studentCode.trim().toUpperCase();
     if (cleanCode.startsWith('SANTRI-') || cleanCode.length >= 6) {
@@ -227,17 +241,20 @@ class SupabaseService {
     String? classType,
     String? halaqohTitle,
     String? roomName, // Dibutuhkan untuk end_class, mute_all, unmute_all
+    String? deviceId,
   }) async {
     if (!_isInitialized || _client == null) {
       throw Exception('SupabaseService belum diinisialisasi!');
     }
 
     try {
+      final effectiveDeviceId = deviceId ?? (await DeviceService.getUniqueDeviceId());
       final response = await _client!.functions.invoke(
         'talaqqi_orchestrator',
         body: {
           'action': action,
           'orgId': orgId,
+          'deviceId': effectiveDeviceId,
           if (guruName != null) 'guruName': guruName,
           if (santriName != null) 'santriName': santriName,
           if (classType != null) 'classType': classType,
