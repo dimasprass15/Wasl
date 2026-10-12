@@ -105,6 +105,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
   bool _isLocalReconnecting = false;
   int _teacherDisconnectedSeconds = 0;
   Timer? _reconnectTimer;
+  Timer? _spotlightGraceTimer;
   bool _isSessionEndedDialogShown = false;
 
   // Kontrol Guru: Status Bisukan Semua Santri (Toggle Mute All)
@@ -226,6 +227,7 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
     _laserFadeTimer?.cancel();
     _timer?.cancel();
     _reconnectTimer?.cancel();
+    _spotlightGraceTimer?.cancel();
     _heartbeatTimer?.cancel();
     _teacherWatchdogTimer?.cancel();
     if (widget.isGuru) {

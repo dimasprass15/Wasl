@@ -54,6 +54,44 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
           }
           break;
 
+        case 'teacher_rejoined':
+          if (!widget.isGuru) {
+            final spotId = (data['spotlighted_student_id'] as String?)?.trim();
+            final spotName = (data['spotlighted_student_name'] as String?)?.trim();
+            final myKey = _normalizeParticipantKey(widget.santriName);
+            final isTargetMe = (spotId != null && spotId.isNotEmpty && _normalizeParticipantKey(spotId) == myKey) ||
+                (spotName != null && spotName.isNotEmpty && _normalizeParticipantKey(spotName) == myKey);
+
+            setState(() {
+              _isRemoteGuruLive = true;
+              _isTeacherTemporaryAway = false;
+              _isTeacherReconnecting = false;
+              _reconnectTimer?.cancel();
+              _teacherDisconnectedSeconds = 0;
+              final tName = data['teacher_name'] as String?;
+              if (tName != null && tName.isNotEmpty) {
+                _remoteGuruName = tName;
+              }
+              if (spotId != null || spotName != null) {
+                _spotlightedStudentId = (spotId != null && spotId.isNotEmpty) ? spotId : null;
+                _spotlightedStudentName = (spotName != null && spotName.isNotEmpty) ? spotName : null;
+                _isSpotlightedByTeacher = isTargetMe;
+              }
+            });
+
+            // Santri merespons status lokalnya agar roster & status Ustadz terisi lengkap seketika
+            _broadcastLivekitData({
+              '_event': 'student_interaction',
+              'action': 'state_sync',
+              'student_id': widget.santriName,
+              'santri_name': widget.santriName,
+              'hand_raised': _isHandRaised,
+              'student_mic_on': _isMicOn,
+              'student_camera_on': _isCameraOn,
+            });
+          }
+          break;
+
         case 'session_ended':
           if (!widget.isGuru) {
             _handleSessionEndedByTeacher(force: true);
@@ -157,8 +195,9 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
         case 'student_interaction':
           final sId = (data['student_id'] ?? data['santri_name'] ?? 'santri').toString();
           final sName = (data['santri_name'] ?? 'Santri').toString();
-          final isJoin = data['action'] == 'join';
-          final isLeave = data['action'] == 'leave';
+          final action = data['action'] as String?;
+          final isJoin = action == 'join' || action == 'state_sync';
+          final isLeave = action == 'leave';
           final sJoinedAt = data['joined_at'] != null
               ? (DateTime.tryParse(data['joined_at'].toString()) ?? DateTime.now())
               : DateTime.now();
@@ -173,7 +212,11 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
               break;
             }
 
-            final participantKey = _normalizeParticipantKey(sId.isNotEmpty ? sId : sName);
+            final isThisSpotlight = _isSpotlightedParticipant(sId, sName);
+            if (isThisSpotlight) {
+              _cancelSpotlightReconnectGracePeriod();
+            }
+
             setState(() {
               _upsertHalaqohParticipant(
                 rawId: sId,
@@ -182,12 +225,12 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                 isHandRaised: data.containsKey('hand_raised') ? data['hand_raised'] == true : null,
                 isMicOn: data.containsKey('student_mic_on') ? data['student_mic_on'] == true : null,
                 isCameraOn: data.containsKey('student_camera_on') ? data['student_camera_on'] == true : null,
-                isSpotlighted: _spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == participantKey,
+                isSpotlighted: isThisSpotlight,
                 isOnline: true,
               );
 
               // Update primary remote santri name & flags if in private mode or if spotlighted
-              if (widget.classType == 'private' || (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == participantKey) || _spotlightedStudentId == null) {
+              if (widget.classType == 'private' || isThisSpotlight || _spotlightedStudentId == null) {
                 _remoteSantriName = _spotlightedStudentName ?? sName;
                 _isRemoteSantriOnline = true;
                 if (data.containsKey('hand_raised')) {
@@ -448,9 +491,26 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                 needsRebuild = true;
               }
             } else {
-              if (_isSpotlightedParticipant(sId, sName) && _isRemoteSantriCameraOn != camOn) {
-                _isRemoteSantriCameraOn = camOn;
-                needsRebuild = true;
+              if (_isSpotlightedParticipant(sId, sName)) {
+                _cancelSpotlightReconnectGracePeriod();
+                _isRemoteSantriOnline = true;
+                if (_isRemoteSantriCameraOn != camOn) {
+                  _isRemoteSantriCameraOn = camOn;
+                  needsRebuild = true;
+                }
+                if (camOn && widget.isGuru && _remoteVideoTrack == null && _livekitRoom != null) {
+                  for (final p in _livekitRoom!.remoteParticipants.values) {
+                    if (_isSpotlightedParticipant(p.identity, p.name)) {
+                      for (final pub in p.videoTrackPublications) {
+                        if (pub.track is VideoTrack) {
+                          _remoteVideoTrack = pub.track as VideoTrack;
+                          needsRebuild = true;
+                          break;
+                        }
+                      }
+                    }
+                  }
+                }
               }
               final sKey = _normalizeParticipantKey(sId.isNotEmpty ? sId : sName);
               final sNameKey = _normalizeParticipantKey(sName);
@@ -558,6 +618,21 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
         final token = response['token'];
         final livekitUrl = response['livekitUrl'];
         _effectiveRoomName = response['roomName'];
+
+        // Pulihkan santri spotlight dari data session orchestrator jika Ustadz re-entry
+        final sess = response['session'];
+        if (widget.isGuru && sess is Map<String, dynamic>) {
+          final spotId = sess['spotlighted_student_id'] as String?;
+          final spotName = sess['spotlighted_student_name'] as String?;
+          if (spotId != null && spotId.trim().isNotEmpty) {
+            _spotlightedStudentId = spotId.trim();
+            _spotlightedStudentName = (spotName != null && spotName.trim().isNotEmpty) ? spotName.trim() : null;
+            _isRemoteSantriOnline = true;
+            if (_spotlightedStudentName != null && _spotlightedStudentName!.isNotEmpty) {
+              _remoteSantriName = _spotlightedStudentName!;
+            }
+          }
+        }
         
         debugPrint('[Wasl LiveKit] Token didapat. Mencoba koneksi ke server: $livekitUrl');
         room = await LivekitService.connectToRoom(
@@ -725,6 +800,7 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                       (_spotlightedStudentId == null && _spotlightedStudentName == null)) {
                     _isRemoteSantriOnline = true;
                     if (_isSpotlightedParticipant(sId, sName)) {
+                      _cancelSpotlightReconnectGracePeriod();
                       _isRemoteSantriCameraOn = true;
                       if (widget.isGuru) {
                         _remoteVideoTrack = vTrack;
@@ -734,6 +810,15 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                     _isRemoteSantriOnline = true;
                   }
                 }
+                if (widget.isGuru && isSantri) {
+                  _upsertHalaqohParticipant(
+                    rawId: event.participant.identity,
+                    name: event.participant.name.isNotEmpty ? event.participant.name : 'Santri',
+                    isOnline: true,
+                    isCameraOn: true,
+                    isSpotlighted: _isSpotlightedParticipant(event.participant.identity, event.participant.name),
+                  );
+                }
                 // Update di halaqoh roster jika ada
                 final pKey = _normalizeParticipantKey(event.participant.identity);
                 final pNameKey = _normalizeParticipantKey(event.participant.name);
@@ -742,6 +827,32 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                   final itemNameKey = _normalizeParticipantKey(p.name);
                   if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
                     p.isCameraOn = true;
+                  }
+                }
+              } else if (event.track is AudioTrack) {
+                if (widget.isGuru && isSantri) {
+                  final sId = event.participant.identity;
+                  final sName = event.participant.name;
+                  _upsertHalaqohParticipant(
+                    rawId: sId,
+                    name: sName.isNotEmpty ? sName : 'Santri',
+                    isOnline: true,
+                    isMicOn: true,
+                    isSpotlighted: _isSpotlightedParticipant(sId, sName),
+                  );
+                  if (_isSpotlightedParticipant(sId, sName)) {
+                    _isRemoteSantriMicOn = true;
+                  }
+                } else if (!widget.isGuru && isGuru) {
+                  _isRemoteGuruMicOn = true;
+                }
+                final pKey = _normalizeParticipantKey(event.participant.identity);
+                final pNameKey = _normalizeParticipantKey(event.participant.name);
+                for (final p in _halaqohRoster.values) {
+                  final itemKey = _normalizeParticipantKey(p.id);
+                  final itemNameKey = _normalizeParticipantKey(p.name);
+                  if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
+                    p.isMicOn = true;
                   }
                 }
               }
@@ -836,6 +947,8 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                 final sName = event.participant.name;
                 final sId = event.participant.identity;
                 if (_isSpotlightedParticipant(sId, sName)) {
+                  _cancelSpotlightReconnectGracePeriod();
+                  _isRemoteSantriOnline = true;
                   _isRemoteSantriCameraOn = true;
                   if (widget.isGuru && event.publication.track is VideoTrack) {
                     _remoteVideoTrack = event.publication.track as VideoTrack;
@@ -897,13 +1010,21 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                     ? event.participant.name
                     : 'Santri';
                 final sId = event.participant.identity;
+                final isSpotlight = _isSpotlightedParticipant(sId, sName);
+                if (isSpotlight) {
+                  _cancelSpotlightReconnectGracePeriod();
+                  _remoteSantriName = sName;
+                }
                 _upsertHalaqohParticipant(
                   rawId: sId,
                   name: sName,
                   joinedAt: DateTime.now(),
                   isOnline: true,
+                  isSpotlighted: isSpotlight,
                 );
-                _remoteSantriName = sName;
+                if (isSpotlight) {
+                  _remoteSantriName = sName;
+                }
               } else if (!widget.isGuru && isGuru) {
                 _recordTeacherHeartbeat();
                 _isRemoteGuruLive = true;
@@ -919,6 +1040,15 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
 
             if (widget.isGuru && isSantri) {
               _syncHalaqohRosterToSession();
+              final isSpotlight = _isSpotlightedParticipant(event.participant.identity, event.participant.name);
+              if (isSpotlight && _spotlightedStudentId != null) {
+                _broadcastLivekitData({
+                  '_event': 'halaqoh_spotlight',
+                  'action': 'start',
+                  'target_id': _spotlightedStudentId,
+                  'target_name': _spotlightedStudentName,
+                });
+              }
               _broadcastLivekitData({
                 '_event': 'mushaf_sync',
                 'current_surah_number': _currentSurahNumber,
@@ -963,16 +1093,22 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
             setState(() {
               if (widget.isGuru) {
                 _removeHalaqohParticipant(event.participant.identity);
-                if (_isSpotlightedParticipant(event.participant.identity, event.participant.name)) {
-                  _spotlightedStudentId = null;
-                  _spotlightedStudentName = null;
-                }
-                final hasSantri = _halaqohRoster.isNotEmpty;
-                _isRemoteSantriOnline = hasSantri;
-                if (!hasSantri) {
+                final isSpotlight = _isSpotlightedParticipant(event.participant.identity, event.participant.name);
+                if (isSpotlight) {
+                  // Toleransi Reconnection: Jangan hapus ID spotlight seketika saat santri tidak sengaja terputus.
+                  // Berikan grace period 45 detik agar jika santri masuk lagi, spotlight langsung pulih.
+                  _isRemoteSantriOnline = false;
                   _isRemoteSantriCameraOn = false;
                   _remoteVideoTrack = null;
-                  _remoteSantriName = '';
+                  _startSpotlightReconnectGracePeriod();
+                } else {
+                  final hasSantri = _halaqohRoster.isNotEmpty;
+                  _isRemoteSantriOnline = hasSantri;
+                  if (!hasSantri) {
+                    _isRemoteSantriCameraOn = false;
+                    _remoteVideoTrack = null;
+                    _remoteSantriName = '';
+                  }
                 }
               } else {
                 final isGuruDisconnected = event.participant.identity.startsWith('guru') ||
@@ -1086,16 +1222,22 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
           _remoteConnectionQuality = p.connectionQuality;
           final sName = p.name.isNotEmpty ? p.name : 'Santri';
           final sId = p.identity;
+          final isSpotlight = _isSpotlightedParticipant(sId, sName);
           _upsertHalaqohParticipant(
             rawId: sId,
             name: sName,
             joinedAt: DateTime.now(),
             isOnline: true,
+            isSpotlighted: isSpotlight,
             connectionQuality: p.connectionQuality,
           );
-          if (p.name.isNotEmpty) _remoteSantriName = p.name;
+          if (isSpotlight) {
+            _remoteSantriName = sName;
+          }
         } else if (!widget.isGuru && isGuru) {
           _isRemoteGuruLive = true;
+          _isTeacherTemporaryAway = false;
+          _isTeacherReconnecting = false;
           _remoteConnectionQuality = p.connectionQuality;
           if (p.name.isNotEmpty) _remoteGuruName = p.name;
         }
@@ -1104,29 +1246,82 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
             // Pastikan semua track remote di-subscribe
             unawaited(pub.subscribe());
           }
+          final isSpotlight = _isSpotlightedParticipant(p.identity, p.name);
           if (pub.subscribed && pub.track is VideoTrack) {
             if (!widget.isGuru && isGuru) {
               _remoteVideoTrack = pub.track as VideoTrack;
               _isRemoteGuruCameraOn = true;
-            } else if (widget.isGuru && isSantri && _isSpotlightedParticipant(p.identity, p.name)) {
+            } else if (widget.isGuru && isSantri && isSpotlight) {
               _remoteVideoTrack = pub.track as VideoTrack;
               _isRemoteSantriCameraOn = true;
             }
-            final pKey = _normalizeParticipantKey(p.identity);
-            final pNameKey = _normalizeParticipantKey(p.name);
-            for (final hp in _halaqohRoster.values) {
-              final itemKey = _normalizeParticipantKey(hp.id);
-              final itemNameKey = _normalizeParticipantKey(hp.name);
-              if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
-                hp.isCameraOn = true;
-              }
+          }
+          final pKey = _normalizeParticipantKey(p.identity);
+          final pNameKey = _normalizeParticipantKey(p.name);
+          for (final hp in _halaqohRoster.values) {
+            final itemKey = _normalizeParticipantKey(hp.id);
+            final itemNameKey = _normalizeParticipantKey(hp.name);
+            if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
+              hp.isCameraOn = !pub.muted;
             }
+          }
+        }
+        for (final pub in p.audioTrackPublications) {
+          if (!pub.subscribed) {
+            unawaited(pub.subscribe());
+          }
+          final isSpotlight = _isSpotlightedParticipant(p.identity, p.name);
+          final isMicActive = !pub.muted;
+          final pKey = _normalizeParticipantKey(p.identity);
+          final pNameKey = _normalizeParticipantKey(p.name);
+          for (final hp in _halaqohRoster.values) {
+            final itemKey = _normalizeParticipantKey(hp.id);
+            final itemNameKey = _normalizeParticipantKey(hp.name);
+            if (itemKey == pKey || itemNameKey == pNameKey || itemKey == pNameKey || itemNameKey == pKey) {
+              hp.isMicOn = isMicActive;
+            }
+          }
+          if (widget.isGuru && isSantri && isSpotlight) {
+            _isRemoteSantriMicOn = isMicActive;
           }
         }
       }
 
       if (widget.isGuru) {
         _syncHalaqohRosterToSession();
+        _broadcastLivekitData({
+          '_event': 'teacher_rejoined',
+          'teacher_name': widget.guruName,
+          'spotlighted_student_id': _spotlightedStudentId,
+          'spotlighted_student_name': _spotlightedStudentName,
+        });
+        if (_spotlightedStudentId != null) {
+          _broadcastLivekitData({
+            '_event': 'halaqoh_spotlight',
+            'action': 'start',
+            'target_id': _spotlightedStudentId,
+            'target_name': _spotlightedStudentName,
+          });
+        }
+        // Kirim ulang setelah 600ms untuk memastikan santri yang DataChannel-nya baru rampung negosiasi menerimanya
+        Future.delayed(const Duration(milliseconds: 600), () {
+          if (mounted && _livekitRoom != null) {
+            _broadcastLivekitData({
+              '_event': 'teacher_rejoined',
+              'teacher_name': widget.guruName,
+              'spotlighted_student_id': _spotlightedStudentId,
+              'spotlighted_student_name': _spotlightedStudentName,
+            });
+            if (_spotlightedStudentId != null) {
+              _broadcastLivekitData({
+                '_event': 'halaqoh_spotlight',
+                'action': 'start',
+                'target_id': _spotlightedStudentId,
+                'target_name': _spotlightedStudentName,
+              });
+            }
+          }
+        });
       }
 
       if (_isMicOn) {
@@ -1171,6 +1366,30 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
         } catch (e) {
           debugPrint('[Wasl LiveKit] Auto-enable teacher camera error: $e');
         }
+      } else {
+        // Santri mengirimkan notifikasi join dan state interaksi saat koneksi LiveKit siap
+        _broadcastLivekitData({
+          '_event': 'student_interaction',
+          'action': 'join',
+          'student_id': widget.santriName,
+          'santri_name': widget.santriName,
+          'hand_raised': _isHandRaised,
+          'student_mic_on': _isMicOn,
+          'student_camera_on': _isCameraOn,
+        });
+        Future.delayed(const Duration(milliseconds: 500), () {
+          if (mounted && _livekitRoom != null) {
+            _broadcastLivekitData({
+              '_event': 'student_interaction',
+              'action': 'join',
+              'student_id': widget.santriName,
+              'santri_name': widget.santriName,
+              'hand_raised': _isHandRaised,
+              'student_mic_on': _isMicOn,
+              'student_camera_on': _isCameraOn,
+            });
+          }
+        });
       }
 
       if (mounted) {

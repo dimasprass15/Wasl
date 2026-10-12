@@ -568,8 +568,8 @@ class SupabaseService {
         if (teacherCameraOn != null) 'teacher_camera_on': teacherCameraOn,
         'active_student_count': isLive ? (activeStudentCount ?? 0) : 0,
         'active_student_name': isLive ? (activeStudentName ?? '') : '',
-        if (spotlightedStudentId != null) 'spotlighted_student_id': spotlightedStudentId,
-        if (spotlightedStudentName != null) 'spotlighted_student_name': spotlightedStudentName,
+        'spotlighted_student_id': isLive ? (spotlightedStudentId ?? '') : '',
+        'spotlighted_student_name': isLive ? (spotlightedStudentName ?? '') : '',
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       };
 

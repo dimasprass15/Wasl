@@ -273,7 +273,9 @@ extension _HalaqohTalaqqiScreenVideoGrid on _HalaqohTalaqqiScreenState {
             ? _remoteConnectionQuality
             : (_halaqohRoster[targetKey]?.connectionQuality ?? _remoteConnectionQuality));
 
-    final isReconnecting = isTeacher && _isTeacherReconnecting;
+    final isReconnecting = isTeacher
+        ? _isTeacherReconnecting
+        : (!isSelf && widget.classType == 'halaqoh' && _spotlightedStudentId != null && !_isRemoteSantriOnline);
 
     final avatarStatusText = isSelf
         ? (_isLivekitConnected ? 'Kamera Nonaktif' : 'Menghubungkan...')
@@ -286,7 +288,11 @@ extension _HalaqohTalaqqiScreenVideoGrid on _HalaqohTalaqqiScreenState {
                         ? (_isRemoteGuruCameraOn ? 'Kamera Aktif' : 'Audio Live')
                         : 'Menunggu Ustadz...')))
             : (widget.classType == 'halaqoh'
-                ? (_spotlightedStudentId != null ? 'Giliran Tilawah' : 'Menyimak')
+                ? (_spotlightedStudentId != null
+                    ? (_isRemoteSantriOnline
+                        ? (_isRemoteSantriCameraOn ? 'Kamera Aktif' : 'Giliran Tilawah')
+                        : 'Santri Terputus • Menunggu...')
+                    : 'Menyimak')
                 : (_isRemoteSantriOnline
                     ? (_isRemoteSantriCameraOn ? 'Kamera Aktif' : 'Santri Terhubung')
                     : 'Menunggu Santri...')));

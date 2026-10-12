@@ -69,10 +69,11 @@ serve(async (req) => {
       if (!guruName) throw new Error('guruName wajib diisi');
 
       let roomName = '';
+      let sessionData: any = null;
 
       let existingQuery = supabaseClient
         .from('talaqqi_sessions')
-        .select('room_name, is_live')
+        .select('*')
         .eq('org_id', orgId)
         .eq('is_live', true);
 
@@ -86,27 +87,50 @@ serve(async (req) => {
 
       if (existingSession && existingSession.is_live && existingSession.room_name && !existingSession.room_name.endsWith('_closed')) {
         roomName = existingSession.room_name;
+        // Ustadz kembali ke sesi yang sedang berjalan / keluar sementara:
+        // Update hanya field esensial guru tanpa menimpa spotlighted_student_id, mushaf, dll.
+        const { data: updatedSession, error: updateError } = await supabaseClient
+          .from('talaqqi_sessions')
+          .update({
+            teacher_name: guruName,
+            is_live: true,
+            is_temporary_away: false,
+            updated_at: new Date().toISOString()
+          })
+          .eq('org_id', orgId)
+          .eq('room_name', roomName)
+          .select()
+          .single();
+
+        if (updateError) {
+          console.error('[start_class] Error update existing session:', updateError);
+          sessionData = existingSession;
+        } else {
+          sessionData = updatedSession;
+        }
       } else {
         const sessionId = crypto.randomUUID().replace(/-/g, '').substring(0, 8);
         const prefix = classType === 'private' ? 'private' : 'halaqoh';
         roomName = `${prefix}_${orgId}_${sessionId}`;
-      }
 
-      const { data: sessionData, error: sessionError } = await supabaseClient
-        .from('talaqqi_sessions')
-        .upsert({
-          org_id: orgId,
-          teacher_name: guruName,
-          room_name: roomName,
-          is_live: true,
-          class_type: classType || 'halaqoh',
-          halaqoh_title: halaqohTitle || (classType === 'private' ? 'Kelas Private' : 'Kelas Halaqoh'),
-          updated_at: new Date().toISOString()
-        })
-        .select()
-        .single();
-      
-      if (sessionError) throw sessionError;
+        const { data: newSession, error: sessionError } = await supabaseClient
+          .from('talaqqi_sessions')
+          .upsert({
+            org_id: orgId,
+            teacher_name: guruName,
+            room_name: roomName,
+            is_live: true,
+            is_temporary_away: false,
+            class_type: classType || 'halaqoh',
+            halaqoh_title: halaqohTitle || (classType === 'private' ? 'Kelas Private' : 'Kelas Halaqoh'),
+            updated_at: new Date().toISOString()
+          })
+          .select()
+          .single();
+        
+        if (sessionError) throw sessionError;
+        sessionData = newSession;
+      }
 
       const identity = `guru_${guruName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
       const at = new AccessToken(livekitApiKey, livekitApiSecret, {

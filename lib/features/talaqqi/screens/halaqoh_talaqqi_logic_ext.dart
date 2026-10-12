@@ -206,18 +206,47 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     );
   }
 
+  void _startSpotlightReconnectGracePeriod() {
+    if (!widget.isGuru) return;
+    _spotlightGraceTimer?.cancel();
+    _spotlightGraceTimer = Timer(const Duration(seconds: 45), () {
+      if (mounted && widget.isGuru && !_isRemoteSantriOnline) {
+        setState(() {
+          _spotlightedStudentId = null;
+          _spotlightedStudentName = null;
+          for (final p in _halaqohRoster.values) {
+            p.isSpotlighted = false;
+          }
+        });
+        _syncHalaqohRosterToSession();
+      }
+    });
+  }
+
+  void _cancelSpotlightReconnectGracePeriod() {
+    _spotlightGraceTimer?.cancel();
+    _spotlightGraceTimer = null;
+  }
+
   void _applyHalaqohStudentLeave({required String rawId, required String name}) {
     final leaveKey = rawId.isNotEmpty ? rawId : name;
+    final isSpotlight = _isSpotlightedParticipant(rawId, name);
     setState(() {
       _removeHalaqohParticipant(leaveKey);
-      if (_isSpotlightedParticipant(rawId, name)) {
-        _spotlightedStudentId = null;
-        _spotlightedStudentName = null;
-      }
-      if (_halaqohRoster.isEmpty) {
+      if (isSpotlight) {
+        // Toleransi Reconnection: Jangan langsung null-kan spotlight saat santri tidak sengaja
+        // keluar atau mengalami gangguan sinyal. Berikan grace period 45 detik agar jika
+        // santri masuk lagi, panggung Dual Stage dan kamera santri langsung tersambung kembali.
         _isRemoteSantriOnline = false;
         _isRemoteSantriCameraOn = false;
         _remoteVideoTrack = null;
+        _startSpotlightReconnectGracePeriod();
+      } else {
+        if (_halaqohRoster.isEmpty) {
+          _isRemoteSantriOnline = false;
+          _isRemoteSantriCameraOn = false;
+          _remoteVideoTrack = null;
+        }
       }
     });
     _syncHalaqohRosterToSession();
@@ -554,19 +583,54 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     _effectiveOrgId = effectiveOrgId;
 
     if (widget.isGuru) {
-      if (_effectiveRoomName.isEmpty || _effectiveRoomName.contains('_room') || _effectiveRoomName.endsWith('_closed')) {
-        final active = await SupabaseService.fetchActiveSession(_effectiveOrgId);
-        if (active != null &&
-            active['room_name'] != null &&
-            !active['room_name'].toString().endsWith('_closed') &&
-            active['is_live'] == true) {
-          _effectiveRoomName = active['room_name'].toString();
-        } else {
-          if (_currentSessionId.isEmpty) {
-            _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
+      final active = await SupabaseService.fetchActiveSession(_effectiveOrgId);
+      if (active != null &&
+          active['room_name'] != null &&
+          !active['room_name'].toString().endsWith('_closed') &&
+          active['is_live'] == true) {
+        _effectiveRoomName = active['room_name'].toString();
+
+        // Pulihkan santri yang sedang di-spotlight jika Ustadz re-entry (misal: keluar sementara lalu masuk lagi)
+        if (active['spotlighted_student_id'] != null &&
+            (active['spotlighted_student_id'] as String).trim().isNotEmpty) {
+          final spotId = (active['spotlighted_student_id'] as String).trim();
+          final spotName = active['spotlighted_student_name'] as String?;
+          _spotlightedStudentId = spotId;
+          _spotlightedStudentName = spotName;
+          _isRemoteSantriOnline = true;
+          if (spotName != null && spotName.isNotEmpty) {
+            _remoteSantriName = spotName;
           }
-          _effectiveRoomName = 'halaqoh_${_effectiveOrgId}_$_currentSessionId';
         }
+
+        // Pulihkan surah & mushaf state jika ada
+        final surahNum = (active['current_surah_number'] != null
+            ? int.tryParse(active['current_surah_number'].toString())
+            : null);
+        if (surahNum != null && surahNum != _currentSurahNumber) {
+          _currentSurahNumber = surahNum;
+          if (active['current_surah_name'] != null) {
+            _currentSurahName = active['current_surah_name'].toString();
+          }
+          await _loadSurahVerses(surahNum, broadcast: false);
+        }
+        final fontMult = (active['font_multiplier'] as num?)?.toDouble();
+        if (fontMult != null && fontMult >= 0.8 && fontMult <= 1.8) {
+          _mushafFontSizeMultiplier = fontMult;
+        }
+        if (active['is_mushaf_open'] == true) {
+          _isMushafOpen = true;
+          if (active['canvas_mode'] == 'whiteboard') {
+            _canvasMode = TalaqqiCanvasMode.whiteboard;
+          } else {
+            _canvasMode = TalaqqiCanvasMode.mushaf;
+          }
+        }
+      } else if (_effectiveRoomName.isEmpty || _effectiveRoomName.contains('_room') || _effectiveRoomName.endsWith('_closed')) {
+        if (_currentSessionId.isEmpty) {
+          _currentSessionId = const Uuid().v4().replaceAll('-', '').substring(0, 8);
+        }
+        _effectiveRoomName = 'halaqoh_${_effectiveOrgId}_$_currentSessionId';
       }
       // 1. Guru mendengarkan kehadiran & interaksi Santri secara real-time
       _realtimeSubscription?.cancel();
@@ -778,6 +842,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         teacherName: widget.guruName,
         roomName: _effectiveRoomName,
         isLive: true,
+        isTemporaryAway: false,
         classType: _effectiveClassType,
         halaqohTitle: _effectiveClassType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
         teacherMicOn: _isMicOn,
@@ -793,6 +858,14 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
         activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
+        activeStudentCount: _effectiveClassType == 'halaqoh'
+            ? _halaqohRoster.length
+            : (_isRemoteSantriOnline ? 1 : 0),
+        activeStudentName: _effectiveClassType == 'halaqoh'
+            ? (_spotlightedStudentName ?? '')
+            : (_isRemoteSantriOnline ? _remoteSantriName : ''),
+        spotlightedStudentId: _spotlightedStudentId,
+        spotlightedStudentName: _spotlightedStudentName,
       );
 
       // Daftarkan status Live Guru di Presence WebSocket secara instan
@@ -1382,6 +1455,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
 
       if (isCurrentlySpotlighted) {
         // Unspotlight - Sesi panggilan santri selesai
+        _cancelSpotlightReconnectGracePeriod();
         _spotlightedStudentId = null;
         _spotlightedStudentName = null;
         _isRemoteSantriCameraOn = false;
@@ -1403,6 +1477,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         );
       } else {
         // Spotlight new student
+        _cancelSpotlightReconnectGracePeriod();
         for (final p in _halaqohRoster.values) {
           p.isSpotlighted = false;
         }
