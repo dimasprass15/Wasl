@@ -96,8 +96,50 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     var key = rawIdOrName.trim().toLowerCase();
     if (key.startsWith('santri_')) {
       key = key.substring(7);
+    } else if (key.startsWith('santri')) {
+      key = key.substring(6);
+    }
+    // Suffix check: jika formatnya santri_<nama>_<suffix4char> (misal: santri_ahmad_ab12 atau ahmad_ab12)
+    final parts = key.split('_');
+    if (parts.length > 1 && parts.last.length == 4) {
+      key = parts.sublist(0, parts.length - 1).join('_');
     }
     return key.replaceAll(RegExp(r'[^a-z0-9]'), '');
+  }
+
+  String _canonicalStudentKey(String rawId, String name) {
+    if (name.trim().isNotEmpty && name.trim().toLowerCase() != 'santri') {
+      final k = _normalizeParticipantKey(name);
+      if (k.isNotEmpty) return k;
+    }
+    return _normalizeParticipantKey(rawId);
+  }
+
+  int get _effectiveHalaqohParticipantCount {
+    final uniqueKeys = <String>{};
+    for (final p in _halaqohRoster.values) {
+      if (p.isOnline) {
+        final k = _canonicalStudentKey(p.id, p.name);
+        if (k.isNotEmpty) uniqueKeys.add(k);
+      }
+    }
+    return uniqueKeys.length;
+  }
+
+  void _reconcileHalaqohRosterWithLivekit() {
+    if (!widget.isGuru || _livekitRoom == null || !_isLivekitConnected) return;
+    final activeRemoteSantri = _livekitRoom!.remoteParticipants.values
+        .where((p) => p.identity.startsWith('santri'))
+        .toList();
+
+    // Hapus ghost santri yang WebRTC connection-nya sudah tidak ada di room LiveKit
+    _halaqohRoster.removeWhere((k, p) {
+      final isStillConnected = activeRemoteSantri.any((remote) =>
+          _isSameHalaqohParticipant(remote.identity, k) ||
+          _isSameHalaqohParticipant(remote.name, p.name) ||
+          _isSameHalaqohParticipant(remote.identity, p.id));
+      return !isStillConnected;
+    });
   }
 
   void _upsertHalaqohParticipant({
@@ -111,17 +153,33 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     bool isOnline = true,
     ConnectionQuality? connectionQuality,
   }) {
-    final key = _normalizeParticipantKey(rawId.isNotEmpty ? rawId : name);
-    if (key.isEmpty) return;
-
     final displayName = name.trim().isNotEmpty && name.trim().toLowerCase() != 'santri'
         ? name.trim()
         : (rawId.trim().isNotEmpty ? rawId.trim() : 'Santri');
 
+    final key = _canonicalStudentKey(rawId, name);
+    if (key.isEmpty) return;
+
+    // Cari apakah ada existing entry yang cocok di _halaqohRoster (baik key sama atau match via _isSameHalaqohParticipant)
+    String? matchedKey;
     if (_halaqohRoster.containsKey(key)) {
-      final p = _halaqohRoster[key]!;
+      matchedKey = key;
+    } else {
+      for (final existingKey in _halaqohRoster.keys) {
+        final existing = _halaqohRoster[existingKey]!;
+        if (_isSameHalaqohParticipant(existingKey, key) ||
+            _isSameHalaqohParticipant(existing.name, displayName) ||
+            _isSameHalaqohParticipant(existing.id, rawId)) {
+          matchedKey = existingKey;
+          break;
+        }
+      }
+    }
+
+    if (matchedKey != null) {
+      final p = _halaqohRoster[matchedKey]!;
       p.isOnline = isOnline;
-      if (displayName.isNotEmpty && (p.name.isEmpty || p.name == 'Santri')) {
+      if (displayName.isNotEmpty && (p.name.isEmpty || p.name.toLowerCase() == 'santri')) {
         p.name = displayName;
       }
       if (isHandRaised != null) p.isHandRaised = isHandRaised;
@@ -129,6 +187,12 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
       if (isCameraOn != null) p.isCameraOn = isCameraOn;
       if (isSpotlighted != null) p.isSpotlighted = isSpotlighted;
       if (connectionQuality != null) p.connectionQuality = connectionQuality;
+
+      // Migrasikan ke canonical key jika belum sama
+      if (matchedKey != key) {
+        _halaqohRoster.remove(matchedKey);
+        _halaqohRoster[key] = p;
+      }
     } else {
       _halaqohRoster[key] = HalaqohParticipant(
         id: key,
@@ -137,7 +201,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         isHandRaised: isHandRaised ?? false,
         isMicOn: isMicOn ?? false,
         isCameraOn: isCameraOn ?? false,
-        isSpotlighted: isSpotlighted ?? (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == key),
+        isSpotlighted: isSpotlighted ?? (_spotlightedStudentId != null && _isSameHalaqohParticipant(_spotlightedStudentId!, key)),
         isOnline: isOnline,
         connectionQuality: connectionQuality ?? ConnectionQuality.unknown,
       );
@@ -145,16 +209,21 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
   }
 
   void _removeHalaqohParticipant(String rawIdOrName) {
+    if (rawIdOrName.trim().isEmpty) return;
     final key = _normalizeParticipantKey(rawIdOrName);
-    if (key.isEmpty) return;
     _halaqohRoster.remove(key);
-    _halaqohRoster.removeWhere((k, v) => _normalizeParticipantKey(v.name) == key || _normalizeParticipantKey(v.id) == key);
+    _halaqohRoster.removeWhere((k, v) =>
+        k == key ||
+        _isSameHalaqohParticipant(k, rawIdOrName) ||
+        _isSameHalaqohParticipant(v.id, rawIdOrName) ||
+        _isSameHalaqohParticipant(v.name, rawIdOrName));
   }
 
   bool _isSameHalaqohParticipant(String rawA, String rawB) {
     final a = _normalizeParticipantKey(rawA);
     final b = _normalizeParticipantKey(rawB);
-    return a.isNotEmpty && b.isNotEmpty && (a == b || a.contains(b) || b.contains(a));
+    if (a.isEmpty || b.isEmpty) return false;
+    return a == b || a.contains(b) || b.contains(a);
   }
 
   bool _rosterHasParticipant({required String rawId, required String name}) {
@@ -181,6 +250,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
 
   void _syncHalaqohRosterToSession() {
     if (!widget.isGuru || _isEndingSessionForAll || _effectiveOrgId.isEmpty) return;
+    _reconcileHalaqohRosterWithLivekit();
     unawaited(
       SupabaseService.setTalaqqiSessionState(
         orgId: _effectiveOrgId,
@@ -198,7 +268,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         activePdfName: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.fileName : null,
         activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
-        activeStudentCount: _halaqohRoster.length,
+        activeStudentCount: _effectiveHalaqohParticipantCount,
         activeStudentName: _spotlightedStudentName ?? '',
         spotlightedStudentId: _spotlightedStudentId,
         spotlightedStudentName: _spotlightedStudentName,
@@ -233,6 +303,13 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     final isSpotlight = _isSpotlightedParticipant(rawId, name);
     setState(() {
       _removeHalaqohParticipant(leaveKey);
+      if (name.isNotEmpty && name != leaveKey) {
+        _removeHalaqohParticipant(name);
+      }
+      if (rawId.isNotEmpty && rawId != leaveKey) {
+        _removeHalaqohParticipant(rawId);
+      }
+      _reconcileHalaqohRosterWithLivekit();
       if (isSpotlight) {
         // Toleransi Reconnection: Jangan langsung null-kan spotlight saat santri tidak sengaja
         // keluar atau mengalami gangguan sinyal. Berikan grace period 45 detik agar jika
@@ -242,7 +319,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         _remoteVideoTrack = null;
         _startSpotlightReconnectGracePeriod();
       } else {
-        if (_halaqohRoster.isEmpty) {
+        if (_effectiveHalaqohParticipantCount == 0) {
           _isRemoteSantriOnline = false;
           _isRemoteSantriCameraOn = false;
           _remoteVideoTrack = null;
@@ -720,7 +797,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
                   activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
                   fontMultiplier: _mushafFontSizeMultiplier,
                   activeStudentCount: _effectiveClassType == 'halaqoh'
-                      ? _halaqohRoster.length
+                      ? _effectiveHalaqohParticipantCount
                       : (_isRemoteSantriOnline ? 1 : 0),
                   activeStudentName: _effectiveClassType == 'halaqoh'
                       ? (_spotlightedStudentName ?? '')
@@ -873,7 +950,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
         activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
         activeStudentCount: _effectiveClassType == 'halaqoh'
-            ? _halaqohRoster.length
+            ? _effectiveHalaqohParticipantCount
             : (_isRemoteSantriOnline ? 1 : 0),
         activeStudentName: _effectiveClassType == 'halaqoh'
             ? (_spotlightedStudentName ?? '')
@@ -922,7 +999,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
           activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
           fontMultiplier: _mushafFontSizeMultiplier,
           activeStudentCount: _effectiveClassType == 'halaqoh'
-              ? _halaqohRoster.length
+              ? _effectiveHalaqohParticipantCount
               : (_isRemoteSantriOnline ? 1 : 0),
           activeStudentName: _effectiveClassType == 'halaqoh'
               ? (_spotlightedStudentName ?? '')
@@ -1526,6 +1603,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
 
   void _showHalaqohRosterSheet() {
     _onUserInteracted();
+    _reconcileHalaqohRosterWithLivekit();
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1535,7 +1613,8 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
           builder: (context, setSheetState) {
             final uniqueMap = <String, HalaqohParticipant>{};
             for (final p in _halaqohRoster.values) {
-              final normKey = _normalizeParticipantKey(p.name.isNotEmpty ? p.name : p.id);
+              if (!p.isOnline) continue;
+              final normKey = _canonicalStudentKey(p.id, p.name);
               if (!uniqueMap.containsKey(normKey)) {
                 uniqueMap[normKey] = p;
               }
@@ -2104,7 +2183,7 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
                           halaqohTitle: widget.classType == 'halaqoh' ? 'Kelas Halaqoh' : 'Kelas Private',
                           teacherMicOn: false,
                           teacherCameraOn: false,
-                          activeStudentCount: _halaqohRoster.length,
+                          activeStudentCount: _effectiveHalaqohParticipantCount,
                           activeStudentName: _spotlightedStudentName ?? '',
                           spotlightedStudentId: _spotlightedStudentId,
                           spotlightedStudentName: _spotlightedStudentName,

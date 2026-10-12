@@ -1181,6 +1181,10 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
             setState(() {
               if (widget.isGuru) {
                 _removeHalaqohParticipant(event.participant.identity);
+                if (event.participant.name.isNotEmpty) {
+                  _removeHalaqohParticipant(event.participant.name);
+                }
+                _reconcileHalaqohRosterWithLivekit();
                 final isSpotlight = _isSpotlightedParticipant(event.participant.identity, event.participant.name);
                 if (isSpotlight) {
                   // Toleransi Reconnection: Jangan hapus ID spotlight seketika saat santri tidak sengaja terputus.
@@ -1190,7 +1194,7 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                   _remoteVideoTrack = null;
                   _startSpotlightReconnectGracePeriod();
                 } else {
-                  final hasSantri = _halaqohRoster.isNotEmpty;
+                  final hasSantri = _effectiveHalaqohParticipantCount > 0;
                   _isRemoteSantriOnline = hasSantri;
                   if (!hasSantri) {
                     _isRemoteSantriCameraOn = false;
@@ -1198,6 +1202,7 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                     _remoteSantriName = '';
                   }
                 }
+                _syncHalaqohRosterToSession();
               } else {
                 final isGuruDisconnected = event.participant.identity.startsWith('guru') ||
                     (!event.participant.identity.startsWith('santri'));

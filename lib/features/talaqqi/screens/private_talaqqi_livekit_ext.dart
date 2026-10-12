@@ -1155,11 +1155,15 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
             setState(() {
               if (widget.isGuru) {
                 _removeHalaqohParticipant(event.participant.identity);
-                if (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == _normalizeParticipantKey(event.participant.identity)) {
+                if (event.participant.name.isNotEmpty) {
+                  _removeHalaqohParticipant(event.participant.name);
+                }
+                _reconcileHalaqohRosterWithLivekit();
+                if (_spotlightedStudentId != null && _isSameHalaqohParticipant(_spotlightedStudentId!, event.participant.identity)) {
                   _spotlightedStudentId = null;
                   _spotlightedStudentName = null;
                 }
-                final hasSantri = _halaqohRoster.isNotEmpty || _hasLivekitRemoteSantri();
+                final hasSantri = _effectiveHalaqohParticipantCount > 0 || _hasLivekitRemoteSantri();
                 if (widget.classType == 'private') {
                   if (hasSantri) {
                     _isRemoteSantriOnline = true;

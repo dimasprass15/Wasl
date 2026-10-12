@@ -176,7 +176,7 @@ extension _PrivateTalaqqiScreenVideoGrid on _PrivateTalaqqiScreenState {
                                   const Icon(Icons.groups_rounded, size: 13, color: AppColors.brandGold),
                                   const SizedBox(width: 6),
                                   Text(
-                                    '${_halaqohRoster.length} Santri Menyimak',
+                                    '$_effectiveHalaqohParticipantCount Santri Menyimak',
                                     style: GoogleFonts.plusJakartaSans(
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w700,

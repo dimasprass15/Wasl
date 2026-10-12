@@ -88,8 +88,48 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
     var key = rawIdOrName.trim().toLowerCase();
     if (key.startsWith('santri_')) {
       key = key.substring(7);
+    } else if (key.startsWith('santri')) {
+      key = key.substring(6);
+    }
+    final parts = key.split('_');
+    if (parts.length > 1 && parts.last.length == 4) {
+      key = parts.sublist(0, parts.length - 1).join('_');
     }
     return key.replaceAll(RegExp(r'[^a-z0-9]'), '');
+  }
+
+  String _canonicalStudentKey(String rawId, String name) {
+    if (name.trim().isNotEmpty && name.trim().toLowerCase() != 'santri') {
+      final k = _normalizeParticipantKey(name);
+      if (k.isNotEmpty) return k;
+    }
+    return _normalizeParticipantKey(rawId);
+  }
+
+  int get _effectiveHalaqohParticipantCount {
+    final uniqueKeys = <String>{};
+    for (final p in _halaqohRoster.values) {
+      if (p.isOnline) {
+        final k = _canonicalStudentKey(p.id, p.name);
+        if (k.isNotEmpty) uniqueKeys.add(k);
+      }
+    }
+    return uniqueKeys.length;
+  }
+
+  void _reconcileHalaqohRosterWithLivekit() {
+    if (!widget.isGuru || _livekitRoom == null || !_isLivekitConnected) return;
+    final activeRemoteSantri = _livekitRoom!.remoteParticipants.values
+        .where((p) => p.identity.startsWith('santri'))
+        .toList();
+
+    _halaqohRoster.removeWhere((k, p) {
+      final isStillConnected = activeRemoteSantri.any((remote) =>
+          _isSameHalaqohParticipant(remote.identity, k) ||
+          _isSameHalaqohParticipant(remote.name, p.name) ||
+          _isSameHalaqohParticipant(remote.identity, p.id));
+      return !isStillConnected;
+    });
   }
 
   void _upsertHalaqohParticipant({
@@ -103,17 +143,32 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
     bool isOnline = true,
     ConnectionQuality? connectionQuality,
   }) {
-    final key = _normalizeParticipantKey(rawId.isNotEmpty ? rawId : name);
-    if (key.isEmpty) return;
-
     final displayName = name.trim().isNotEmpty && name.trim().toLowerCase() != 'santri'
         ? name.trim()
         : (rawId.trim().isNotEmpty ? rawId.trim() : 'Santri');
 
+    final key = _canonicalStudentKey(rawId, name);
+    if (key.isEmpty) return;
+
+    String? matchedKey;
     if (_halaqohRoster.containsKey(key)) {
-      final p = _halaqohRoster[key]!;
+      matchedKey = key;
+    } else {
+      for (final existingKey in _halaqohRoster.keys) {
+        final existing = _halaqohRoster[existingKey]!;
+        if (_isSameHalaqohParticipant(existingKey, key) ||
+            _isSameHalaqohParticipant(existing.name, displayName) ||
+            _isSameHalaqohParticipant(existing.id, rawId)) {
+          matchedKey = existingKey;
+          break;
+        }
+      }
+    }
+
+    if (matchedKey != null) {
+      final p = _halaqohRoster[matchedKey]!;
       p.isOnline = isOnline;
-      if (displayName.isNotEmpty && (p.name.isEmpty || p.name == 'Santri')) {
+      if (displayName.isNotEmpty && (p.name.isEmpty || p.name.toLowerCase() == 'santri')) {
         p.name = displayName;
       }
       if (isHandRaised != null) p.isHandRaised = isHandRaised;
@@ -121,6 +176,11 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
       if (isCameraOn != null) p.isCameraOn = isCameraOn;
       if (isSpotlighted != null) p.isSpotlighted = isSpotlighted;
       if (connectionQuality != null) p.connectionQuality = connectionQuality;
+
+      if (matchedKey != key) {
+        _halaqohRoster.remove(matchedKey);
+        _halaqohRoster[key] = p;
+      }
     } else {
       _halaqohRoster[key] = HalaqohParticipant(
         id: key,
@@ -129,7 +189,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
         isHandRaised: isHandRaised ?? false,
         isMicOn: isMicOn ?? false,
         isCameraOn: isCameraOn ?? false,
-        isSpotlighted: isSpotlighted ?? (_spotlightedStudentId != null && _normalizeParticipantKey(_spotlightedStudentId!) == key),
+        isSpotlighted: isSpotlighted ?? (_spotlightedStudentId != null && _isSameHalaqohParticipant(_spotlightedStudentId!, key)),
         isOnline: isOnline,
         connectionQuality: connectionQuality ?? ConnectionQuality.unknown,
       );
@@ -137,10 +197,21 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
   }
 
   void _removeHalaqohParticipant(String rawIdOrName) {
+    if (rawIdOrName.trim().isEmpty) return;
     final key = _normalizeParticipantKey(rawIdOrName);
-    if (key.isEmpty) return;
     _halaqohRoster.remove(key);
-    _halaqohRoster.removeWhere((k, v) => _normalizeParticipantKey(v.name) == key || _normalizeParticipantKey(v.id) == key);
+    _halaqohRoster.removeWhere((k, v) =>
+        k == key ||
+        _isSameHalaqohParticipant(k, rawIdOrName) ||
+        _isSameHalaqohParticipant(v.id, rawIdOrName) ||
+        _isSameHalaqohParticipant(v.name, rawIdOrName));
+  }
+
+  bool _isSameHalaqohParticipant(String rawA, String rawB) {
+    final a = _normalizeParticipantKey(rawA);
+    final b = _normalizeParticipantKey(rawB);
+    if (a.isEmpty || b.isEmpty) return false;
+    return a == b || a.contains(b) || b.contains(a);
   }
 
   bool _hasLivekitRemoteSantri() {
@@ -607,7 +678,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
                   activePdfName: _activePdf?.fileName,
                   activePdfId: _activePdf?.id,
                   fontMultiplier: _mushafFontSizeMultiplier,
-                  activeStudentCount: _halaqohRoster.length,
+                  activeStudentCount: _effectiveHalaqohParticipantCount,
                   activeStudentName: _spotlightedStudentName ?? '',
                   spotlightedStudentId: _spotlightedStudentId,
                   spotlightedStudentName: _spotlightedStudentName,
@@ -672,7 +743,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
                   activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
                   fontMultiplier: _mushafFontSizeMultiplier,
                   activeStudentCount: _effectiveClassType == 'halaqoh'
-                      ? _halaqohRoster.length
+                      ? _effectiveHalaqohParticipantCount
                       : (_isPrivateSantriPresent() ? 1 : 0),
                   activeStudentName: _effectiveClassType == 'halaqoh'
                       ? (_spotlightedStudentName ?? '')
@@ -828,7 +899,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
         activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
         fontMultiplier: _mushafFontSizeMultiplier,
         activeStudentCount: _effectiveClassType == 'halaqoh'
-            ? _halaqohRoster.length
+            ? _effectiveHalaqohParticipantCount
             : (_isPrivateSantriPresent()
                 ? 1
                 : (_resumedStudentCount > 0 ? _resumedStudentCount : 0)),
@@ -879,7 +950,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
           activePdfId: (_canvasMode == TalaqqiCanvasMode.pdf && _isMushafOpen) ? _activePdf?.id : null,
           fontMultiplier: _mushafFontSizeMultiplier,
           activeStudentCount: _effectiveClassType == 'halaqoh'
-              ? _halaqohRoster.length
+              ? _effectiveHalaqohParticipantCount
               : (_isPrivateSantriPresent() ? 1 : 0),
           activeStudentName: _effectiveClassType == 'halaqoh'
               ? (_spotlightedStudentName ?? '')
@@ -2069,7 +2140,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
                           teacherMicOn: false,
                           teacherCameraOn: false,
                           activeStudentCount: _effectiveClassType == 'halaqoh'
-                              ? _halaqohRoster.length
+                              ? _effectiveHalaqohParticipantCount
                               : (_isPrivateSantriPresent() ? 1 : 0),
                           activeStudentName: _effectiveClassType == 'halaqoh'
                               ? (_spotlightedStudentName ?? '')

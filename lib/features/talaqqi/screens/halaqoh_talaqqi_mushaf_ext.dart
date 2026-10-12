@@ -74,7 +74,7 @@ extension _HalaqohTalaqqiScreenMushafExt on _HalaqohTalaqqiScreenState {
             canvasMode: 'mushaf',
             fontMultiplier: _mushafFontSizeMultiplier,
             activeStudentCount: _effectiveClassType == 'halaqoh'
-                ? _halaqohRoster.length
+                ? _effectiveHalaqohParticipantCount
                 : (_isRemoteSantriOnline ? 1 : 0),
             activeStudentName: _effectiveClassType == 'halaqoh'
                 ? (_spotlightedStudentName ?? '')
@@ -135,7 +135,7 @@ extension _HalaqohTalaqqiScreenMushafExt on _HalaqohTalaqqiScreenState {
         canvasMode: 'mushaf',
         // Tidak kirim activePdfUrl agar tidak memicu re-open di Murid
         activeStudentCount: _effectiveClassType == 'halaqoh'
-            ? _halaqohRoster.length
+            ? _effectiveHalaqohParticipantCount
             : (_isRemoteSantriOnline ? 1 : 0),
         activeStudentName: _effectiveClassType == 'halaqoh'
             ? (_spotlightedStudentName ?? '')
@@ -198,7 +198,7 @@ extension _HalaqohTalaqqiScreenMushafExt on _HalaqohTalaqqiScreenState {
         canvasMode: mode.name,
         fontMultiplier: _mushafFontSizeMultiplier,
         activeStudentCount: _effectiveClassType == 'halaqoh'
-            ? _halaqohRoster.length
+            ? _effectiveHalaqohParticipantCount
             : (_isRemoteSantriOnline ? 1 : 0),
         activeStudentName: _effectiveClassType == 'halaqoh'
             ? (_spotlightedStudentName ?? '')

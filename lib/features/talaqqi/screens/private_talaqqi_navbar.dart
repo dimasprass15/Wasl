@@ -209,7 +209,7 @@ extension _PrivateTalaqqiScreenNavbar on _PrivateTalaqqiScreenState {
                               const Icon(Icons.groups_rounded, size: 13, color: Colors.black),
                               const SizedBox(width: 4),
                               Text(
-                                '${_halaqohRoster.length} Santri',
+                                '$_effectiveHalaqohParticipantCount Santri',
                                 style: GoogleFonts.plusJakartaSans(
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w800,
