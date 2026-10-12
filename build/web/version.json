@@ -1,13 +1,6 @@
 {
-    "app_name": "wasl",
-    "version": "1.0.5",
-    "build_number": "49",
-    "package_name": "wasl",
-    "changelog": [
-        "Penguatan keamanan database RLS & isolasi penuh kredensial LiveKit",
-        "Pemberian catatan pembaruan otomatis untuk versi Web dan Android",
-        "Pencegahan akses antar-lembaga pada sesi kelas Talaqqi",
-        "Peningkatan stabilitas audio tilawah WebRTC & auto-reconnect",
-        "Optimalisasi sinkronisasi mushaf Al-Qur'an dan papan tulis digital"
-    ]
+  "app_name": "wasl",
+  "version": "1.0.5",
+  "build_number": "49",
+  "package_name": "wasl"
 }

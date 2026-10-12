@@ -16,7 +16,6 @@ class AppUpdateInfo {
   final String dayName;
   final String formattedDate;
   final String formattedTime;
-  final List<String> changelog;
 
   AppUpdateInfo({
     required this.version,
@@ -25,7 +24,6 @@ class AppUpdateInfo {
     required this.dayName,
     required this.formattedDate,
     required this.formattedTime,
-    this.changelog = const [],
   });
 }
 
@@ -34,7 +32,6 @@ class AppUpdateService {
   static const String _keyPendingNotice = 'wasl_pwa_pending_update_notice';
   static const String _keyLastUpdateTime = 'wasl_pwa_last_updated_time';
   static const String _keyLastUpdateVersion = 'wasl_pwa_last_updated_version';
-  static const String _keyLastChangelog = 'wasl_app_last_changelog';
 
   static const List<String> _indoDays = [
     'Senin',
@@ -85,7 +82,6 @@ class AppUpdateService {
 
       String currentVersion = '1.0.0';
       String buildNumber = '1';
-      List<String> changelog = [];
 
       if (kIsWeb) {
         try {
@@ -101,9 +97,6 @@ class AppUpdateService {
             final data = jsonDecode(res.body) as Map<String, dynamic>;
             currentVersion = data['version'] ?? '1.0.0';
             buildNumber = data['build_number']?.toString() ?? '1';
-            if (data['changelog'] is List) {
-              changelog = (data['changelog'] as List).map((e) => e.toString()).toList();
-            }
           }
         } catch (e) {
           debugPrint('[AppUpdateService] Web version check network error: $e');
@@ -115,9 +108,6 @@ class AppUpdateService {
           final data = jsonDecode(jsonStr) as Map<String, dynamic>;
           currentVersion = data['version'] ?? '1.0.0';
           buildNumber = data['build_number']?.toString() ?? '1';
-          if (data['changelog'] is List) {
-            changelog = (data['changelog'] as List).map((e) => e.toString()).toList();
-          }
         } catch (_) {
           currentVersion = '1.0.0';
           buildNumber = '1';
@@ -134,9 +124,6 @@ class AppUpdateService {
         await prefs.setBool(_keyPendingNotice, true);
         await prefs.setString(_keyLastUpdateTime, now.toIso8601String());
         await prefs.setString(_keyLastUpdateVersion, versionIdentifier);
-        if (changelog.isNotEmpty) {
-          await prefs.setStringList(_keyLastChangelog, changelog);
-        }
 
         return AppUpdateInfo(
           version: currentVersion,
@@ -145,7 +132,6 @@ class AppUpdateService {
           dayName: formatIndoDay(now),
           formattedDate: formatIndoDate(now),
           formattedTime: formatIndoTime(now),
-          changelog: changelog,
         );
       }
 
@@ -156,9 +142,6 @@ class AppUpdateService {
         await prefs.setBool(_keyPendingNotice, true);
         await prefs.setString(_keyLastUpdateTime, now.toIso8601String());
         await prefs.setString(_keyLastUpdateVersion, versionIdentifier);
-        if (changelog.isNotEmpty) {
-          await prefs.setStringList(_keyLastChangelog, changelog);
-        }
 
         return AppUpdateInfo(
           version: currentVersion,
@@ -167,7 +150,6 @@ class AppUpdateService {
           dayName: formatIndoDay(now),
           formattedDate: formatIndoDate(now),
           formattedTime: formatIndoTime(now),
-          changelog: changelog,
         );
       }
 
@@ -190,7 +172,6 @@ class AppUpdateService {
         final parts = savedVer.split('+');
         final v = parts.isNotEmpty ? parts[0] : currentVersion;
         final b = parts.length > 1 ? parts[1] : buildNumber;
-        final savedLogs = prefs.getStringList(_keyLastChangelog) ?? changelog;
 
         return AppUpdateInfo(
           version: v,
@@ -199,7 +180,6 @@ class AppUpdateService {
           dayName: formatIndoDay(savedTime),
           formattedDate: formatIndoDate(savedTime),
           formattedTime: formatIndoTime(savedTime),
-          changelog: savedLogs,
         );
       }
     } catch (e) {
@@ -259,7 +239,7 @@ class _AppUpdateDialog extends StatelessWidget {
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 440),
+          constraints: const BoxConstraints(maxWidth: 420),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
               colors: [Color(0xFF0F172A), Color(0xFF090D1A)],
@@ -334,7 +314,7 @@ class _AppUpdateDialog extends StatelessWidget {
 
                   // Subtitle
                   Text(
-                    'Wasl telah diperbarui otomatis ke versi terbaru dengan peningkatan stabilitas & fitur.',
+                    'Wasl telah diperbarui otomatis ke versi terbaru dengan peningkatan stabilitas kelas.',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 12.5,
@@ -396,80 +376,6 @@ class _AppUpdateDialog extends StatelessWidget {
                       ],
                     ),
                   ),
-
-                  // Catatan Pembaruan (Changelog) Section
-                  if (info.changelog.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.04),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: const Color(0xFF10B981).withValues(alpha: 0.20),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF10B981).withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: const Icon(
-                                  Icons.new_releases_rounded,
-                                  size: 14,
-                                  color: Color(0xFF10B981),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Catatan Pembaruan (Changelog)',
-                                style: GoogleFonts.plusJakartaSans(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                  letterSpacing: -0.2,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          ...info.changelog.map((log) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 4, right: 8),
-                                  child: Icon(
-                                    Icons.check_circle_outline_rounded,
-                                    size: 13,
-                                    color: Color(0xFF34D399),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: Text(
-                                    log,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 11.5,
-                                      color: Colors.white.withValues(alpha: 0.85),
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )),
-                        ],
-                      ),
-                    ),
-                  ],
                   const SizedBox(height: 14),
 
                   // Information Badge
