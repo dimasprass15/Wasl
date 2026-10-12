@@ -47,3 +47,5 @@ app.*.map.json
 /android/app/release
 .vercel
 .temp/
+.env
+*.env

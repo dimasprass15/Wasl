@@ -175,9 +175,21 @@ async function saveSupabaseConfig() {
     const key = document.getElementById('cfg-supabase-key').value.trim();
 
     if (!url || !key) {
-        showToast('Harap isi Project URL dan API Key!', 'error');
+        showToast('Harap isi Project URL dan Service Role Key!', 'error');
         return;
     }
+
+    try {
+        const parts = key.split('.');
+        if (parts.length >= 2) {
+            const payload = JSON.parse(atob(parts[1]));
+            if (payload.role === 'anon') {
+                alert('⚠️ PERINGATAN: Kunci yang Anda masukkan adalah Anon Key (Public)!\n\nUntuk Admin Dashboard lokal, Anda harus menggunakan "service_role (secret)" key dari Supabase Dashboard > Project Settings > API.');
+                showToast('Key adalah Anon Key! Gunakan service_role key.', 'error');
+                return;
+            }
+        }
+    } catch (_) {}
 
     showToast('Memverifikasi koneksi ke Supabase...', 'info');
 

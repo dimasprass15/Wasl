@@ -320,9 +320,9 @@ $$ LANGUAGE plpgsql SECURITY DEFINER;
 
 
 -- ==============================================================================
--- 8. ROW LEVEL SECURITY (RLS) POLICIES & GRANTS
+-- 8. ROW LEVEL SECURITY (RLS) POLICIES & SECURITY HARDENING
 -- ==============================================================================
--- Berikan Hak Akses (GRANT) ke schema & tabel untuk role anon & authenticated
+-- Grant schema access
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
@@ -332,6 +332,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authentic
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON ROUTINES TO anon, authenticated, service_role;
 
+-- 1. AKTIFKAN RLS PADA SELURUH TABEL
 ALTER TABLE public.servers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.batch_backup_servers ENABLE ROW LEVEL SECURITY;
@@ -340,21 +341,25 @@ ALTER TABLE public.organization_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.teacher_devices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.activation_logs ENABLE ROW LEVEL SECURITY;
 
--- Allow operations for Admin Dashboard & App
+-- 2. HAPUS POLICY LAMA YANG TERBUKA UNTUK PUBLIK (ANON)
 DROP POLICY IF EXISTS "Admin All Servers" ON public.servers;
-CREATE POLICY "Admin All Servers" ON public.servers FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin All Batches" ON public.batches;
-CREATE POLICY "Admin All Batches" ON public.batches FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin All Batch Backups" ON public.batch_backup_servers;
-CREATE POLICY "Admin All Batch Backups" ON public.batch_backup_servers FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin All Organizations" ON public.organizations;
-CREATE POLICY "Admin All Organizations" ON public.organizations FOR ALL USING (true) WITH CHECK (true);
-
 DROP POLICY IF EXISTS "Admin All Organization Codes" ON public.organization_codes;
-CREATE POLICY "Admin All Organization Codes" ON public.organization_codes FOR ALL USING (true) WITH CHECK (true);
+
+-- 3. KUNCI TOTAL TABEL SENSITIF DARI ROLE PUBLIK (ANON)
+-- Tabel servers, batches, batch_backup_servers, organization_codes, teacher_devices,
+-- dan activation_logs SENGAJA TIDAK DIBERI POLICY UNTUK ANON.
+-- Role 'service_role' (Admin Dashboard Lokal & Edge Function) otomatis bypass RLS.
+-- Stored Procedures (RPC) menggunakan 'SECURITY DEFINER' sehingga berjalan aman di server-level.
+-- Hasil: Anon publik TIDAK BISA membaca credentials LiveKit, kode aktivasi, maupun memanipulasi data!
+
+-- 4. TABEL ORGANIZATIONS: HANYA IZINKAN BACA (READ-ONLY) UNTUK PUBLIK
+-- Flutter hanya perlu membaca nama lembaga dan masa aktif lisensi saat santri membuka aplikasi.
+DROP POLICY IF EXISTS "Allow public select on organizations" ON public.organizations;
+CREATE POLICY "Allow public select on organizations" 
+ON public.organizations FOR SELECT USING (true);
 
 -- ==============================================================================
 -- 9. SUPABASE STORAGE: BUCKET TALAQQI_PDFS & POLICIES

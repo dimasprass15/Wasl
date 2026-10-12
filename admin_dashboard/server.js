@@ -116,21 +116,37 @@ function saveLocalStore(data) {
 
 let memoryState = loadLocalStore();
 
-// Supabase Client Management
+// Supabase Client Management (Local Super Admin strictly uses Service Role Key)
 let supabaseClient = null;
 let supabaseConfig = {
     url: process.env.SUPABASE_URL || '',
-    key: process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || ''
+    key: process.env.SUPABASE_SERVICE_ROLE_KEY || ''
 };
+
+function isAnonKey(key) {
+    if (!key || typeof key !== 'string') return false;
+    try {
+        const parts = key.split('.');
+        if (parts.length >= 2) {
+            const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
+            return payload.role === 'anon';
+        }
+    } catch (_) {}
+    return false;
+}
 
 function initSupabase(url, key) {
     if (url && key && url.startsWith('http')) {
+        if (isAnonKey(key)) {
+            console.warn('⚠️  [Supabase Warning] Kunci yang terpasang terdeteksi sebagai ANON KEY (Public).');
+            console.warn('⚠️  Admin Dashboard lokal memerlukan SERVICE_ROLE KEY agar memiliki hak akses penuh bypass RLS.');
+        }
         try {
             supabaseClient = createClient(url, key, {
                 auth: { persistSession: false, autoRefreshToken: false }
             });
             supabaseConfig = { url, key };
-            console.log('[Supabase] Initialized client for:', url);
+            console.log('[Supabase] Initialized client for:', url, isAnonKey(key) ? '(Warning: Anon Key)' : '(Service Role Key)');
             return true;
         } catch (e) {
             console.error('[Supabase] Init error:', e.message);
@@ -380,11 +396,18 @@ app.get('/api/status', (req, res) => {
     });
 });
 
-// API: Save Supabase Credentials
+// API: Save Supabase Credentials (Strictly Service Role Key)
 app.post('/api/config', async (req, res) => {
     const { url, key } = req.body;
     if (!url || !key) {
         return res.status(400).json({ success: false, message: 'URL dan Key harus diisi.' });
+    }
+
+    if (isAnonKey(key)) {
+        return res.status(400).json({
+            success: false,
+            message: '⚠️ PERINGATAN: Kunci yang Anda masukkan adalah Anon Key (Public), bukan Service Role Key! Silakan buka Supabase Dashboard > Project Settings > API > service_role (secret) dan masukkan key tersebut.'
+        });
     }
 
     try {
@@ -399,14 +422,14 @@ app.post('/api/config', async (req, res) => {
 
         initSupabase(url, key);
 
-        // Update .env file
-        const envContent = `PORT=${PORT}\nSUPABASE_URL=${url}\nSUPABASE_SERVICE_ROLE_KEY=${key}\nSUPABASE_ANON_KEY=${key}\n`;
+        // Update .env file (Hanya simpan SUPABASE_SERVICE_ROLE_KEY)
+        const envContent = `PORT=${PORT}\nSUPABASE_URL=${url}\nSUPABASE_SERVICE_ROLE_KEY=${key}\n`;
         fs.writeFileSync(path.join(__dirname, '.env'), envContent, 'utf8');
 
         // Fetch data
         await fetchFromSupabase();
 
-        res.json({ success: true, message: 'Supabase berhasil terhubung dan tersimpan!' });
+        res.json({ success: true, message: 'Supabase Service Role Key berhasil terhubung dan tersimpan di .env lokal!' });
     } catch (err) {
         res.status(500).json({ success: false, message: 'Error: ' + err.message });
     }

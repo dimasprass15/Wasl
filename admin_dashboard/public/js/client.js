@@ -772,7 +772,7 @@ async function saveSupabaseConfig() {
     const key = document.getElementById('cfg-supabase-key').value.trim();
 
     if (!url || !key) {
-        showToast('Harap isi Supabase Project URL dan Service Key!', 'error');
+        showToast('Harap isi Supabase Project URL dan Service Role Key (secret)!', 'error');
         return;
     }
 
