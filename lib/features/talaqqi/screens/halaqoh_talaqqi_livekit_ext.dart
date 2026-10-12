@@ -320,8 +320,9 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
           final targetCleanKey = _normalizeParticipantKey(targetId ?? targetName ?? '');
           final targetNameCleanKey = _normalizeParticipantKey(targetName ?? '');
           final myKey = _normalizeParticipantKey(widget.santriName);
+          final myLocalId = _normalizeParticipantKey(_livekitRoom?.localParticipant?.identity ?? '');
 
-          final isTargetMe = (targetCleanKey.isNotEmpty && targetCleanKey == myKey) ||
+          final isTargetMe = (targetCleanKey.isNotEmpty && (targetCleanKey == myKey || targetCleanKey == myLocalId)) ||
               (targetNameCleanKey.isNotEmpty && targetNameCleanKey == myKey);
 
           if (action == 'start') {
@@ -1683,28 +1684,30 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
     final nextState = !_isSpeakerOn;
     setState(() => _isSpeakerOn = nextState);
 
-    try {
-      await Hardware.instance.setSpeakerphoneOn(nextState);
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              nextState ? '🔊 Output: Speakerphone (Loud)' : '🎧 Output: Earpiece / Headset',
-              style: GoogleFonts.plusJakartaSans(
-                fontWeight: FontWeight.w700,
-                fontSize: 12.5,
-              ),
-            ),
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-            backgroundColor: nextState ? AppColors.brandGold : AppColors.brandOceanic,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          ),
-        );
+    if (!kIsWeb) {
+      try {
+        await Hardware.instance.setSpeakerphoneOn(nextState);
+      } catch (e) {
+        debugPrint('[Wasl LiveKit Speaker] Error toggle speaker: $e');
       }
-    } catch (e) {
-      debugPrint('[Wasl LiveKit Speaker] Error toggle speaker: $e');
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nextState ? '🔊 Output: Speakerphone (Loud)' : '🎧 Output: Earpiece / Headset',
+            style: GoogleFonts.plusJakartaSans(
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: nextState ? AppColors.brandGold : AppColors.brandOceanic,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      );
     }
   }
 

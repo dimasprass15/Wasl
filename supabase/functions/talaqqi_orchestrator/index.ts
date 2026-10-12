@@ -238,7 +238,9 @@ serve(async (req) => {
 
       const roomName = sessionData.room_name;
       const effectiveClassType = (sessionData.class_type || classType || 'halaqoh').toLowerCase();
-      const identity = `santri_${santriName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+      const cleanName = santriName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      const safeSuffix = deviceId ? deviceId.slice(-4) : Math.random().toString(36).substring(2, 6);
+      const identity = `santri_${cleanName}_${safeSuffix}`;
 
       // ─────────────────────────────────────────────────────────────
       // Server-Side 1-on-1 Gating untuk Kelas Private:
