@@ -107,6 +107,10 @@ class _HalaqohTalaqqiScreenState extends State<HalaqohTalaqqiScreen> {
   Timer? _reconnectTimer;
   bool _isSessionEndedDialogShown = false;
 
+  // Kontrol Guru: Status Bisukan Semua Santri (Toggle Mute All)
+  bool _isAllMuted = false;
+  bool _isMuteAllLoading = false;
+
   // LiveKit SFU Video Call Room, Tracks & Network Quality
   Room? _livekitRoom;
   EventsListener<RoomEvent>? _livekitListener;

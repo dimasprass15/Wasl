@@ -1,10 +1,19 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'npm:@supabase/supabase-js@2.45.6'
-import { AccessToken } from 'npm:livekit-server-sdk'
+import { AccessToken, RoomServiceClient } from 'npm:livekit-server-sdk'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+}
+
+// ============================================================================
+// HELPER: Buat RoomServiceClient dari URL LiveKit (WebSocket → HTTPS)
+// ============================================================================
+function createRoomServiceClient(livekitUrl: string, apiKey: string, apiSecret: string): RoomServiceClient {
+  // LiveKit RoomServiceClient butuh HTTP URL, bukan WSS
+  const httpUrl = livekitUrl.replace(/^wss?:\/\//, 'https://');
+  return new RoomServiceClient(httpUrl, apiKey, apiSecret);
 }
 
 serve(async (req) => {
@@ -13,7 +22,7 @@ serve(async (req) => {
   }
 
   try {
-    const { action, orgId, guruName, santriName, classType, halaqohTitle } = await req.json()
+    const { action, orgId, guruName, santriName, classType, halaqohTitle, roomName: reqRoomName } = await req.json()
 
     if (!orgId) throw new Error('orgId wajib diisi');
 
@@ -45,9 +54,9 @@ serve(async (req) => {
       throw new Error(`Organisasi ini belum di-assign ke Server LiveKit (Primary Server NULL). Silakan cek Dashboard Admin.`);
     }
 
-    let livekitUrl = serverData.primary_server.livekit_url;
-    let livekitApiKey = serverData.primary_server.livekit_api_key;
-    let livekitApiSecret = serverData.primary_server.livekit_api_secret;
+    const livekitUrl: string = serverData.primary_server.livekit_url;
+    const livekitApiKey: string = serverData.primary_server.livekit_api_key;
+    const livekitApiSecret: string = serverData.primary_server.livekit_api_secret;
 
     if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
       throw new Error(`Gagal mendapatkan kredensial Server LiveKit. Data DB: ${JSON.stringify(serverData)}`);
@@ -179,6 +188,110 @@ serve(async (req) => {
           roomName,
           livekitUrl, // Sama, berikan URL server-nya ke murid
           message: 'Berhasil bergabung ke kelas'
+        }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      )
+    }
+
+    // ==========================================
+    // 3. ALUR GURU: MENGAKHIRI KELAS (AUTO-CLEANUP)
+    // Menghapus Room dari server LiveKit secara paksa sehingga semua santri
+    // langsung ter-disconnect via RoomDisconnectedEvent tanpa perlu menunggu
+    // heartbeat timeout. DB juga diperbarui menjadi is_live: false.
+    // ==========================================
+    else if (action === 'end_class') {
+      if (!reqRoomName) throw new Error('roomName wajib diisi untuk end_class');
+
+      const roomSvc = createRoomServiceClient(livekitUrl, livekitApiKey, livekitApiSecret);
+
+      // Hapus room dari server LiveKit (kick semua participant otomatis)
+      try {
+        await roomSvc.deleteRoom(reqRoomName);
+        console.log(`[end_class] Room "${reqRoomName}" berhasil dihapus dari server LiveKit.`);
+      } catch (e) {
+        // Room mungkin sudah tidak ada (sudah timeout sendiri) — tetap lanjutkan cleanup DB
+        console.warn(`[end_class] deleteRoom warning (mungkin room sudah tidak ada): ${e}`);
+      }
+
+      // Update status di database menjadi tidak aktif
+      const closedRoomName = reqRoomName.endsWith('_closed') ? reqRoomName : `${reqRoomName}_closed`;
+      await supabaseClient
+        .from('talaqqi_sessions')
+        .update({
+          is_live: false,
+          room_name: closedRoomName,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('org_id', orgId)
+        .eq('room_name', reqRoomName);
+
+      return new Response(
+        JSON.stringify({ message: 'Kelas berhasil diakhiri. Room dihapus dari server.' }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      )
+    }
+
+    // ==========================================
+    // 4. ALUR GURU: BISUKAN SEMUA SANTRI (TOGGLE MUTE ALL)
+    // Mematikan / mengaktifkan kembali mic semua participant santri di level
+    // server LiveKit. Santri TIDAK bisa mengabaikan perintah ini karena
+    // enforcement dilakukan di SFU, bukan hanya di client Flutter.
+    // ==========================================
+    else if (action === 'mute_all' || action === 'unmute_all') {
+      if (!reqRoomName) throw new Error('roomName wajib diisi untuk mute_all/unmute_all');
+
+      const shouldMute = action === 'mute_all';
+      const roomSvc = createRoomServiceClient(livekitUrl, livekitApiKey, livekitApiSecret);
+
+      // Ambil daftar semua participant di room
+      let participants: any[] = [];
+      try {
+        const roomParticipants = await roomSvc.listParticipants(reqRoomName);
+        participants = Array.isArray(roomParticipants) ? roomParticipants : [];
+      } catch (e) {
+        throw new Error(`Gagal mengambil daftar participant: ${e}`);
+      }
+
+      // Filter hanya santri (bukan guru)
+      const santriParticipants = participants.filter(
+        (p) => p.identity && p.identity.startsWith('santri_')
+      );
+
+      if (santriParticipants.length === 0) {
+        return new Response(
+          JSON.stringify({ message: 'Tidak ada santri di kelas saat ini.', mutedCount: 0 }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+        )
+      }
+
+      // Proses mute/unmute semua santri secara paralel
+      const muteResults = await Promise.allSettled(
+        santriParticipants.flatMap((participant) => {
+          const audioTracks = (participant.tracks ?? []).filter(
+            (t: any) => t.type === 0 // TrackType.AUDIO = 0 di LiveKit proto
+          );
+          return audioTracks.map((track: any) =>
+            roomSvc.mutePublishedTrack(reqRoomName, participant.identity, track.sid, shouldMute)
+          );
+        })
+      );
+
+      const successCount = muteResults.filter((r) => r.status === 'fulfilled').length;
+      const failCount = muteResults.filter((r) => r.status === 'rejected').length;
+
+      console.log(
+        `[${action}] Room "${reqRoomName}" — ${successCount} track berhasil, ${failCount} gagal. ` +
+        `Santri diproses: ${santriParticipants.length}`
+      );
+
+      return new Response(
+        JSON.stringify({
+          message: shouldMute
+            ? `${santriParticipants.length} santri berhasil dibisukan.`
+            : `${santriParticipants.length} santri diizinkan bicara kembali.`,
+          mutedCount: santriParticipants.length,
+          successCount,
+          failCount,
         }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       )

@@ -469,8 +469,51 @@ extension _HalaqohTalaqqiScreenNavbar on _HalaqohTalaqqiScreenState {
               const SizedBox(width: 6),
 
               const SizedBox(width: 6),
-              
-              // 4b. Tombol PiP (Picture in Picture)
+
+              // 4b. Tombol Bisukan Semua — KHUSUS GURU HALAQOH
+              if (widget.isGuru && widget.classType == 'halaqoh') ...[
+                Expanded(
+                  child: _isMuteAllLoading
+                      ? Container(
+                          height: MediaQuery.of(context).orientation == Orientation.landscape &&
+                                  MediaQuery.of(context).size.height < 560
+                              ? 42.0
+                              : 48.0,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.white24, width: 1.1),
+                          ),
+                          child: const Center(
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white54,
+                              ),
+                            ),
+                          ),
+                        )
+                      : _buildUniformControlButton(
+                          icon: _isAllMuted
+                              ? Icons.mic_rounded
+                              : Icons.voice_over_off_rounded,
+                          label: _isAllMuted ? 'Buka Mic' : 'Bisu Semua',
+                          isActive: _isAllMuted,
+                          activeColor: const Color(0xFFDC2626),
+                          activeGradient: const LinearGradient(
+                            colors: [Color(0xFFDC2626), Color(0xFFBE123C)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                          onTap: _muteAllSantri,
+                        ),
+                ),
+                const SizedBox(width: 5),
+              ],
+
+              // 4c. Tombol PiP (Picture in Picture)
               Expanded(
                 child: _buildUniformControlButton(
                   icon: Icons.picture_in_picture_alt_rounded,

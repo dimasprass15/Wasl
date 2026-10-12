@@ -226,6 +226,7 @@ class SupabaseService {
     String? santriName,
     String? classType,
     String? halaqohTitle,
+    String? roomName, // Dibutuhkan untuk end_class, mute_all, unmute_all
   }) async {
     if (!_isInitialized || _client == null) {
       throw Exception('SupabaseService belum diinisialisasi!');
@@ -241,6 +242,7 @@ class SupabaseService {
           if (santriName != null) 'santriName': santriName,
           if (classType != null) 'classType': classType,
           if (halaqohTitle != null) 'halaqohTitle': halaqohTitle,
+          if (roomName != null) 'roomName': roomName,
         },
       );
 

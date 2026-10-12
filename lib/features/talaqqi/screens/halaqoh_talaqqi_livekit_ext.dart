@@ -60,6 +60,66 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
           }
           break;
 
+        // ─────────────────────────────────────────────────────────────────
+        // Perintah Bisukan/Izinkan Semua dari Ustadz
+        // Server sudah enforce di level SFU, event ini hanya untuk update UI santri
+        // ─────────────────────────────────────────────────────────────────
+        case 'mute_all_command':
+          if (!widget.isGuru) {
+            final shouldBeMuted = data['muted'] == true;
+            final teacherName = (data['teacher_name'] as String?) ?? 'Ustadz';
+
+            // Matikan / nyalakan mic lokal di LiveKit stream
+            if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
+              unawaited(
+                _livekitRoom!.localParticipant!.setMicrophoneEnabled(!shouldBeMuted),
+              );
+            }
+
+            setState(() {
+              _isMicOn = !shouldBeMuted;
+              // Jika diubah ke unmuted, biarkan santri mengaktifkan sendiri (reset saja state-nya)
+            });
+
+            // Tampilkan notifikasi ke santri
+            if (mounted) {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Row(
+                    children: [
+                      Icon(
+                        shouldBeMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          shouldBeMuted
+                              ? '$teacherName membisukan semua mic. Silakan dengarkan.'
+                              : '$teacherName mengizinkan Anda berbicara kembali.',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  backgroundColor: shouldBeMuted
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF0D9488),
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  duration: const Duration(seconds: 4),
+                ),
+              );
+            }
+          }
+          break;
+
         case 'mushaf_sync':
           _applyMushafSync(data);
           break;

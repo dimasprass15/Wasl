@@ -9,6 +9,93 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
     });
   }
 
+  // ============================================================================
+  // BISUKAN SEMUA SANTRI (TOGGLE MUTE ALL) — KHUSUS GURU
+  // Pendekatan dua jalur untuk keandalan maksimal:
+  //   1. Server-side (LiveKit RoomServiceClient): Enforcement paksa di SFU.
+  //      Santri tidak bisa mengabaikan perintah ini.
+  //   2. Client-side (LiveKit Data Channel): UI santri langsung update
+  //      agar indikator mic di layar mereka juga berubah secara real-time.
+  // ============================================================================
+  Future<void> _muteAllSantri() async {
+    if (!widget.isGuru || _effectiveRoomName.isEmpty || _isMuteAllLoading) return;
+
+    final willMute = !_isAllMuted;
+    setState(() => _isMuteAllLoading = true);
+
+    try {
+      // Jalur 1: Server-side enforcement via Supabase Edge Function → LiveKit RoomServiceClient
+      await SupabaseService.invokeTalaqqiOrchestrator(
+        action: willMute ? 'mute_all' : 'unmute_all',
+        orgId: _effectiveOrgId,
+        guruName: widget.guruName,
+        roomName: _effectiveRoomName,
+      ).timeout(const Duration(seconds: 8));
+
+      if (!mounted) return;
+
+      // Jalur 2: Client-side notification via LiveKit Data Channel (UI update real-time)
+      _broadcastLivekitData({
+        '_event': 'mute_all_command',
+        'muted': willMute,
+        'teacher_name': widget.guruName,
+      });
+
+      setState(() {
+        _isAllMuted = willMute;
+        _isMuteAllLoading = false;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                Icon(
+                  willMute ? Icons.mic_off_rounded : Icons.mic_rounded,
+                  color: Colors.white,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  willMute
+                      ? 'Semua santri telah dibisukan.'
+                      : 'Semua santri diizinkan bicara kembali.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: willMute ? const Color(0xFFDC2626) : const Color(0xFF0D9488),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('[Wasl MuteAll] Error: $e');
+      if (mounted) {
+        setState(() => _isMuteAllLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Gagal ${willMute ? 'membisukan' : 'membuka mic'} santri: ${e.toString()}',
+              style: GoogleFonts.plusJakartaSans(color: Colors.white),
+            ),
+            backgroundColor: const Color(0xFFDC2626),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        );
+      }
+    }
+  }
+
   String _normalizeParticipantKey(String rawIdOrName) {
     var key = rawIdOrName.trim().toLowerCase();
     if (key.startsWith('santri_')) {
@@ -1992,7 +2079,26 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
 
                       Navigator.pop(dialogCtx);
 
-                      // 2. Kirim update sesi mati ke Supabase DB & Realtime Channel
+                      // 2. AUTO-CLEANUP: Hapus room dari server LiveKit secara paksa via orchestrator.
+                      // Santri yang masih terhubung akan mendapat RoomDisconnectedEvent seketika
+                      // tanpa perlu menunggu heartbeat timeout (~5 menit).
+                      final roomToClose = _effectiveRoomName;
+                      unawaited(
+                        SupabaseService.invokeTalaqqiOrchestrator(
+                          action: 'end_class',
+                          orgId: _effectiveOrgId,
+                          guruName: widget.guruName,
+                          roomName: roomToClose,
+                        ).timeout(
+                          const Duration(seconds: 10),
+                          onTimeout: () => {},
+                        ).catchError((e) {
+                          debugPrint('[Wasl EndClass] end_class orchestrator error (non-fatal): $e');
+                          return <String, dynamic>{};
+                        }),
+                      );
+
+                      // 3. Kirim update sesi mati ke Supabase DB & Realtime Channel
                       try {
                         await SupabaseService.setTalaqqiSessionState(
                           orgId: _effectiveOrgId,
@@ -2010,12 +2116,12 @@ extension _HalaqohTalaqqiScreenLogicExt on _HalaqohTalaqqiScreenState {
                         ).timeout(const Duration(seconds: 2), onTimeout: () {});
                       } catch (_) {}
 
-                      // 3. Auto-cleanup file PDF di Supabase Storage untuk menghemat kuota
+                      // 4. Auto-cleanup file PDF di Supabase Storage untuk menghemat kuota
                       unawaited(
                         PdfStorageService.cleanupSessionPdfs(_effectiveOrgId),
                       );
 
-                      // 4. Kembali ke Beranda Guru
+                      // 5. Kembali ke Beranda Guru
                       if (mounted) {
                         Navigator.pop(context, true);
                       }
