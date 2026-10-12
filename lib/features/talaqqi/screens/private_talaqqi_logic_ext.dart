@@ -730,10 +730,13 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
                 });
               }
               if (_drawingStrokes.isNotEmpty) {
+                final strokesToSync = _drawingStrokes.length > 40
+                    ? _drawingStrokes.sublist(_drawingStrokes.length - 40)
+                    : _drawingStrokes;
                 _broadcastLivekitData({
                   '_event': 'talaqqi_annotation',
                   'annotation_action': 'full_sync',
-                  'all_strokes': _drawingStrokes.map((s) => s.toJson()).toList(),
+                  'all_strokes': strokesToSync.map((s) => s.toJson()).toList(),
                 });
               }
 
@@ -1385,15 +1388,18 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
       _canvasUpdateNotifier.value++;
     });
     if (widget.isGuru) {
+      final strokesToSync = _drawingStrokes.length > 40
+          ? _drawingStrokes.sublist(_drawingStrokes.length - 40)
+          : _drawingStrokes;
       SupabaseService.syncTalaqqiAnnotation(
         orgId: _effectiveOrgId,
         action: 'full_sync',
-        allStrokes: _drawingStrokes.map((s) => s.toJson()).toList(),
+        allStrokes: strokesToSync.map((s) => s.toJson()).toList(),
       );
       _broadcastLivekitData({
         '_event': 'talaqqi_annotation',
         'annotation_action': 'full_sync',
-        'all_strokes': _drawingStrokes.map((s) => s.toJson()).toList(),
+        'all_strokes': strokesToSync.map((s) => s.toJson()).toList(),
       }, reliable: true);
     }
   }

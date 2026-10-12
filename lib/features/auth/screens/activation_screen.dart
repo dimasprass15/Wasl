@@ -92,6 +92,11 @@ class _ActivationScreenState extends State<ActivationScreen> {
       final orgName = result['org_name'] ?? 'Lembaga Wasl';
       final isDark = Theme.of(context).brightness == Brightness.dark;
       final pendingClass = await DeepLinkService.getAndClearPendingClassJoin();
+      final isPendingClassSameOrg = pendingClass != null &&
+          (pendingClass['orgId'] == null ||
+              pendingClass['orgId']!.isEmpty ||
+              pendingClass['orgId']!.trim().toLowerCase() ==
+                  (result['org_id'] ?? '').toString().trim().toLowerCase());
 
       if (!mounted) return;
 
@@ -147,7 +152,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  pendingClass != null
+                  isPendingClassSameOrg
                       ? 'Akun Anda telah berhasil diaktivasi! Anda dapat langsung masuk ke ruang sesi kelas Talaqqi sekarang.'
                       : (isTeacher
                           ? 'Perangkat HP Anda telah berhasil terikat secara resmi dengan lisensi $orgName. Anda sekarang dapat membuka kelas Talaqqi.'
@@ -166,7 +171,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                 child: ElevatedButton(
                   onPressed: () {
                     Navigator.pop(context); // Close dialog
-                    if (pendingClass != null) {
+                    if (isPendingClassSameOrg) {
                       Navigator.pushReplacement(
                         context,
                         MaterialPageRoute(
@@ -174,7 +179,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                             guruName: isTeacher ? name : (pendingClass['teacherName']?.isNotEmpty == true ? pendingClass['teacherName']! : 'Ustadz Pengampu'),
                             orgName: pendingClass['orgName']?.isNotEmpty == true ? pendingClass['orgName']! : orgName,
                             santriName: isTeacher ? '' : name,
-                            orgId: pendingClass['orgId'],
+                            orgId: pendingClass['orgId'] ?? (result['org_id'] ?? ''),
                             isGuru: isTeacher,
                             classType: pendingClass['classType'] ?? 'halaqoh',
                           ),

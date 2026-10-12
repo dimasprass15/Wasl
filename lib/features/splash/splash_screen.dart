@@ -103,6 +103,100 @@ class _SplashScreenState extends State<SplashScreen>
                 : (orgName ?? 'Lembaga Wasl');
             final isGuru = role == 'ustadz';
 
+            // Pengecekan Cross-Org: Santri terdaftar di Lembaga A tetapi mengklik tautan sesi Lembaga B
+            final isCrossOrg = orgId != null &&
+                orgId.isNotEmpty &&
+                targetOrgId.isNotEmpty &&
+                orgId.trim().toLowerCase() != targetOrgId.trim().toLowerCase();
+
+            if (isCrossOrg && mounted) {
+              await showDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (dialogCtx) {
+                  final isDark = Theme.of(context).brightness == Brightness.dark;
+                  return AlertDialog(
+                    backgroundColor: isDark ? AppColors.surfaceDark : Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    title: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppColors.danger.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.block_rounded,
+                            color: AppColors.danger,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Akses Kelas Ditolak',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    content: Text(
+                      'Tautan ini adalah sesi khusus santri "$targetOrgName".\n\nAkun Anda saat ini terdaftar di "${orgName ?? 'Lembaga Lain'}". Untuk dapat mengikuti kelas ini, Anda harus terdaftar dan memiliki Kode Aktivasi resmi dari $targetOrgName.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondary,
+                      ),
+                    ),
+                    actions: [
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.brandDarkNavy,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: () => Navigator.of(dialogCtx).pop(),
+                          child: Text(
+                            'Kembali ke Beranda',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              );
+
+              // Santri ditolak masuk kelas lembaga lain -> selalu arahkan ke Beranda lembaganya sendiri
+              final fallbackScreen = isGuru
+                  ? TeacherHomeScreen(
+                      initialDisplayName: displayName,
+                      initialOrgName: orgName,
+                    )
+                  : StudentHomeScreen(
+                      initialDisplayName: displayName,
+                      initialOrgName: orgName,
+                    );
+              if (mounted) {
+                _navigateTo(fallbackScreen);
+              }
+              return;
+            }
+
             targetScreen = TalaqqiScreenRouter(
               guruName: isGuru ? displayName : targetTeacher,
               orgName: targetOrgName,
@@ -137,21 +231,26 @@ class _SplashScreenState extends State<SplashScreen>
         }
 
         if (mounted) {
-          Navigator.of(context).pushReplacement(
-            PageRouteBuilder(
-              pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
-              transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                return FadeTransition(
-                  opacity: animation,
-                  child: child,
-                );
-              },
-              transitionDuration: const Duration(milliseconds: 600),
-            ),
-          );
+          _navigateTo(targetScreen);
         }
       }
     });
+  }
+
+  void _navigateTo(Widget targetScreen) {
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: animation,
+            child: child,
+          );
+        },
+        transitionDuration: const Duration(milliseconds: 600),
+      ),
+    );
   }
 
   @override

@@ -132,6 +132,7 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
             final teacherName = (data['teacher_name'] as String?) ?? 'Ustadz';
 
             setState(() {
+              _isAllMuted = shouldBeMuted;
               _isMicOn = !shouldBeMuted;
             });
 
@@ -296,10 +297,13 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
               });
             }
             if (_drawingStrokes.isNotEmpty) {
+              final strokesToSync = _drawingStrokes.length > 40
+                  ? _drawingStrokes.sublist(_drawingStrokes.length - 40)
+                  : _drawingStrokes;
               _broadcastLivekitData({
                 '_event': 'talaqqi_annotation',
                 'annotation_action': 'full_sync',
-                'all_strokes': _drawingStrokes.map((s) => s.toJson()).toList(),
+                'all_strokes': strokesToSync.map((s) => s.toJson()).toList(),
               });
             }
           }
@@ -441,11 +445,12 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
 
         case 'halaqoh_mute_all':
           if (!widget.isGuru) {
-            if (_isMicOn) {
-              setState(() => _isMicOn = false);
-              if (_livekitRoom != null) {
-                _livekitRoom!.localParticipant?.setMicrophoneEnabled(false);
-              }
+            setState(() {
+              _isAllMuted = true;
+              _isMicOn = false;
+            });
+            if (_livekitRoom != null) {
+              _livekitRoom!.localParticipant?.setMicrophoneEnabled(false);
             }
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -796,10 +801,13 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                 });
               }
               if (_drawingStrokes.isNotEmpty) {
+                final strokesToSync = _drawingStrokes.length > 40
+                    ? _drawingStrokes.sublist(_drawingStrokes.length - 40)
+                    : _drawingStrokes;
                 _broadcastLivekitData({
                   '_event': 'talaqqi_annotation',
                   'annotation_action': 'full_sync',
-                  'all_strokes': _drawingStrokes.map((s) => s.toJson()).toList(),
+                  'all_strokes': strokesToSync.map((s) => s.toJson()).toList(),
                 });
               }
             } else {
@@ -1145,10 +1153,13 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
                 });
               }
               if (_drawingStrokes.isNotEmpty) {
+                final strokesToSync = _drawingStrokes.length > 40
+                    ? _drawingStrokes.sublist(_drawingStrokes.length - 40)
+                    : _drawingStrokes;
                 _broadcastLivekitData({
                   '_event': 'talaqqi_annotation',
                   'annotation_action': 'full_sync',
-                  'all_strokes': _drawingStrokes.map((s) => s.toJson()).toList(),
+                  'all_strokes': strokesToSync.map((s) => s.toJson()).toList(),
                 });
               }
             } else if (!widget.isGuru) {
@@ -1574,6 +1585,39 @@ extension _HalaqohTalaqqiScreenLivekitExt on _HalaqohTalaqqiScreenState {
 
   Future<void> _toggleMic() async {
     _onUserInteracted();
+
+    // Guard: Jika Ustadz mengheningkan semua dan murid mencoba menyalakan mic
+    if (!widget.isGuru && _isAllMuted && !_isMicOn) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.mic_off_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Ustadz sedang mengheningkan mikrofon kelas. Gunakan tombol "Tanya/Ulang" untuk meminta izin bicara.',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: const Color(0xFFDC2626),
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      return;
+    }
+
     final nextState = !_isMicOn;
 
     try {
