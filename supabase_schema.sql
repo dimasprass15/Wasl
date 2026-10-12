@@ -318,6 +318,12 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
+-- KUNCI KEAMANAN KREDENSIAL LIVEKIT:
+-- Hanya service_role (Edge Function) yang boleh mengeksekusi RPC ini.
+-- Role anon / publik TIDAK BOLEH memanggil RPC ini agar livekit_api_key & secret tidak bocor!
+REVOKE EXECUTE ON FUNCTION public.get_organization_servers_rpc(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_organization_servers_rpc(UUID) TO service_role;
+
 
 -- ==============================================================================
 -- 8. ROW LEVEL SECURITY (RLS) POLICIES & SECURITY HARDENING

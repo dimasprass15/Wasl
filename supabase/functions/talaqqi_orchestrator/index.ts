@@ -34,34 +34,27 @@ serve(async (req) => {
     );
 
     // ==========================================
-    // VALIDASI OTORITAS USTADZ
+    // VALIDASI OTORITAS USTADZ (Perangkat Wajib Terdaftar Resmi)
     // ==========================================
     if (['start_class', 'end_class', 'mute_all', 'unmute_all'].includes(action)) {
       if (!deviceId) {
         throw new Error('Device ID wajib disertakan untuk menjalankan aksi ustadz.');
       }
 
-      // Periksa apakah ada perangkat ustadz yang terdaftar untuk organisasi ini
-      const { count: totalOrgDevices } = await supabaseClient
+      // Periksa apakah perangkat ustadz ini terdaftar dan aktif untuk organisasi ini
+      const { data: deviceRecord } = await supabaseClient
         .from('teacher_devices')
-        .select('*', { count: 'exact', head: true })
-        .eq('org_id', orgId);
+        .select('id, is_active')
+        .eq('org_id', orgId)
+        .eq('device_id', deviceId)
+        .eq('is_active', true)
+        .maybeSingle();
 
-      if ((totalOrgDevices ?? 0) > 0) {
-        const { data: deviceRecord } = await supabaseClient
-          .from('teacher_devices')
-          .select('id, is_active')
-          .eq('org_id', orgId)
-          .eq('device_id', deviceId)
-          .eq('is_active', true)
-          .maybeSingle();
-
-        if (!deviceRecord) {
-          return new Response(
-            JSON.stringify({ error: 'Akses ditolak: Perangkat Anda belum terdaftar sebagai ustadz berlisensi untuk lembaga ini.' }),
-            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
-          );
-        }
+      if (!deviceRecord) {
+        return new Response(
+          JSON.stringify({ error: 'Akses ditolak: Perangkat Anda belum terdaftar sebagai ustadz berlisensi untuk lembaga ini.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+        );
       }
     }
 
@@ -91,7 +84,7 @@ serve(async (req) => {
     const livekitApiSecret: string = serverData.primary_server.livekit_api_secret;
 
     if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
-      throw new Error(`Gagal mendapatkan kredensial Server LiveKit. Data DB: ${JSON.stringify(serverData)}`);
+      throw new Error('Gagal mendapatkan kredensial Server LiveKit. Pastikan konfigurasi server sudah lengkap di Dashboard Admin.');
     }
 
     // ==========================================
@@ -305,6 +298,23 @@ serve(async (req) => {
     else if (action === 'end_class') {
       if (!reqRoomName) throw new Error('roomName wajib diisi untuk end_class');
 
+      // Validasi kepemilikan room: Cegah ustadz mengakhiri room lembaga lain
+      if (!reqRoomName.includes(orgId)) {
+        const { data: sessionRecord } = await supabaseClient
+          .from('talaqqi_sessions')
+          .select('room_name')
+          .eq('org_id', orgId)
+          .eq('room_name', reqRoomName)
+          .maybeSingle();
+
+        if (!sessionRecord) {
+          return new Response(
+            JSON.stringify({ error: 'Akses ditolak: Room ini tidak terdaftar untuk lembaga Anda.' }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+          );
+        }
+      }
+
       const roomSvc = createRoomServiceClient(livekitUrl, livekitApiKey, livekitApiSecret);
 
       // Hapus room dari server LiveKit (kick semua participant otomatis)
@@ -342,6 +352,23 @@ serve(async (req) => {
     // ==========================================
     else if (action === 'mute_all' || action === 'unmute_all') {
       if (!reqRoomName) throw new Error('roomName wajib diisi untuk mute_all/unmute_all');
+
+      // Validasi kepemilikan room: Cegah muting pada room milik lembaga lain
+      if (!reqRoomName.includes(orgId)) {
+        const { data: sessionRecord } = await supabaseClient
+          .from('talaqqi_sessions')
+          .select('room_name')
+          .eq('org_id', orgId)
+          .eq('room_name', reqRoomName)
+          .maybeSingle();
+
+        if (!sessionRecord) {
+          return new Response(
+            JSON.stringify({ error: 'Akses ditolak: Room ini tidak terdaftar untuk lembaga Anda.' }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 403 }
+          );
+        }
+      }
 
       const shouldMute = action === 'mute_all';
       const roomSvc = createRoomServiceClient(livekitUrl, livekitApiKey, livekitApiSecret);

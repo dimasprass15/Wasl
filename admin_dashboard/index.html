@@ -301,15 +301,19 @@
                         <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px; line-height:1.5;">
                             Karena Admin Dashboard lokal sudah menggunakan <strong>service_role</strong>, tabel master (server, batch, kode aktivasi) terkunci aman dari publik. Jalankan perintah di bawah ini di <strong>SQL Editor Supabase</strong>:
                         </p>
-                        <textarea class="wa-textarea" style="font-size:11px; height:140px;" readonly>
--- Hapus policy terbuka lama:
+                        <textarea class="wa-textarea" style="font-size:11px; height:180px;" readonly>
+-- 1. Hapus policy terbuka lama:
 DROP POLICY IF EXISTS "Admin All Servers" ON public.servers;
 DROP POLICY IF EXISTS "Admin All Batches" ON public.batches;
 DROP POLICY IF EXISTS "Admin All Batch Backups" ON public.batch_backup_servers;
 DROP POLICY IF EXISTS "Admin All Organizations" ON public.organizations;
 DROP POLICY IF EXISTS "Admin All Organization Codes" ON public.organization_codes;
 
--- Hanya izinkan SELECT publik untuk organizations:
+-- 2. Kunci RPC kredensial LiveKit (hanya service_role yang boleh eksekusi):
+REVOKE EXECUTE ON FUNCTION public.get_organization_servers_rpc(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_organization_servers_rpc(UUID) TO service_role;
+
+-- 3. Hanya izinkan SELECT publik untuk organizations:
 DROP POLICY IF EXISTS "Allow public select on organizations" ON public.organizations;
 CREATE POLICY "Allow public select on organizations" ON public.organizations FOR SELECT USING (true);
                         </textarea>
