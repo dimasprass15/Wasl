@@ -88,15 +88,33 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
             final shouldBeMuted = data['muted'] == true;
             final teacherName = (data['teacher_name'] as String?) ?? 'Ustadz';
 
-            if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
-              unawaited(
-                _livekitRoom!.localParticipant!.setMicrophoneEnabled(!shouldBeMuted),
-              );
-            }
-
             setState(() {
               _isMicOn = !shouldBeMuted;
             });
+
+            if (_livekitRoom != null && _livekitRoom!.localParticipant != null) {
+              try {
+                await _livekitRoom!.localParticipant!.setMicrophoneEnabled(!shouldBeMuted);
+                final audioPubs = _livekitRoom!.localParticipant!.audioTrackPublications;
+                for (final pub in audioPubs) {
+                  if (shouldBeMuted) {
+                    await pub.mute();
+                  } else {
+                    await pub.unmute();
+                  }
+                }
+              } catch (e) {
+                debugPrint('[Wasl LiveKit Private] setMicrophoneEnabled error: $e');
+              }
+            }
+
+            SupabaseService.sendStudentInteraction(
+              orgId: _effectiveOrgId,
+              santriName: widget.santriName,
+              handRaised: _isHandRaised,
+              micOn: !shouldBeMuted,
+              cameraOn: _isCameraOn,
+            );
 
             if (mounted) {
               ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -114,7 +132,7 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
                         child: Text(
                           shouldBeMuted
                               ? '$teacherName membisukan mic Anda. Silakan dengarkan.'
-                              : '$teacherName mengizinkan Anda berbicara kembali.',
+                              : '$teacherName mengizinkan Anda berbicara kembali. Mikrofon aktif.',
                           style: GoogleFonts.plusJakartaSans(
                             fontWeight: FontWeight.w600,
                             fontSize: 12.5,
@@ -832,7 +850,20 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
               (room.localParticipant != null &&
                   event.participant.identity == room.localParticipant!.identity);
           if (isLocal) {
-            if (event.publication.kind == TrackType.VIDEO && mounted) {
+            if (event.publication.kind == TrackType.AUDIO && mounted) {
+              if (_isMicOn) {
+                setState(() {
+                  _isMicOn = false;
+                });
+                SupabaseService.sendStudentInteraction(
+                  orgId: _effectiveOrgId,
+                  santriName: widget.santriName,
+                  handRaised: _isHandRaised,
+                  micOn: false,
+                  cameraOn: _isCameraOn,
+                );
+              }
+            } else if (event.publication.kind == TrackType.VIDEO && mounted) {
               setState(() {
                 _localVideoTrack = null;
               });
@@ -853,7 +884,20 @@ extension _PrivateTalaqqiScreenLivekitExt on _PrivateTalaqqiScreenState {
               (room.localParticipant != null &&
                   event.participant.identity == room.localParticipant!.identity);
           if (isLocal) {
-            if (event.publication.kind == TrackType.VIDEO && mounted) {
+            if (event.publication.kind == TrackType.AUDIO && mounted) {
+              if (!_isMicOn) {
+                setState(() {
+                  _isMicOn = true;
+                });
+                SupabaseService.sendStudentInteraction(
+                  orgId: _effectiveOrgId,
+                  santriName: widget.santriName,
+                  handRaised: _isHandRaised,
+                  micOn: true,
+                  cameraOn: _isCameraOn,
+                );
+              }
+            } else if (event.publication.kind == TrackType.VIDEO && mounted) {
               setState(() {
                 if (event.publication.track is VideoTrack) {
                   _localVideoTrack = event.publication.track as VideoTrack;

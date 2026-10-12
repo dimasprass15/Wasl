@@ -16,8 +16,29 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
     if (!widget.isGuru || _effectiveRoomName.isEmpty || _isMuteAllLoading) return;
 
     final willMute = !_isAllMuted;
-    setState(() => _isMuteAllLoading = true);
+    setState(() {
+      _isAllMuted = willMute;
+      _isMuteAllLoading = true;
+      _isRemoteSantriMicOn = !willMute;
+    });
 
+    // 1. Jalur Data Channel WebRTC (Instan <10ms)
+    _broadcastLivekitData({
+      '_event': 'mute_all_command',
+      'muted': willMute,
+      'teacher_name': widget.guruName,
+    });
+
+    // 2. Jalur Supabase Realtime Broadcast (Redundansi jaringan)
+    unawaited(
+      SupabaseService.broadcastMuteCommand(
+        orgId: _effectiveOrgId,
+        muted: willMute,
+        teacherName: widget.guruName,
+      ),
+    );
+
+    // 3. Jalur Server SFU (LiveKit RoomServiceClient Enforcement)
     try {
       await SupabaseService.invokeTalaqqiOrchestrator(
         action: willMute ? 'mute_all' : 'unmute_all',
@@ -25,67 +46,41 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
         guruName: widget.guruName,
         roomName: _effectiveRoomName,
       ).timeout(const Duration(seconds: 8));
-
-      if (!mounted) return;
-
-      _broadcastLivekitData({
-        '_event': 'mute_all_command',
-        'muted': willMute,
-        'teacher_name': widget.guruName,
-      });
-
-      setState(() {
-        _isAllMuted = willMute;
-        _isMuteAllLoading = false;
-      });
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(
-                  willMute ? Icons.mic_off_rounded : Icons.mic_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  willMute
-                      ? 'Santri telah dibisukan.'
-                      : 'Santri diizinkan bicara kembali.',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: willMute ? const Color(0xFFDC2626) : const Color(0xFF0D9488),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
     } catch (e) {
-      debugPrint('[Wasl MuteAll Private] Error: $e');
-      if (mounted) {
-        setState(() => _isMuteAllLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Gagal ${willMute ? 'membisukan' : 'membuka mic'} santri: ${e.toString()}',
-              style: GoogleFonts.plusJakartaSans(color: Colors.white),
-            ),
-            backgroundColor: const Color(0xFFDC2626),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      debugPrint('[Wasl MuteAll Private] Orchestrator warning: $e');
+    }
+
+    if (mounted) {
+      setState(() => _isMuteAllLoading = false);
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(
+                willMute ? Icons.mic_off_rounded : Icons.mic_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                willMute
+                    ? 'Santri telah dibisukan.'
+                    : 'Santri diizinkan bicara kembali.',
+                style: GoogleFonts.plusJakartaSans(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: Colors.white,
+                ),
+              ),
+            ],
           ),
-        );
-      }
+          backgroundColor: willMute ? const Color(0xFFDC2626) : const Color(0xFF0D9488),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          duration: const Duration(seconds: 3),
+        ),
+      );
     }
   }
 
@@ -1083,6 +1078,12 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
         },
         onMushafScrollSync: _applyMushafScrollSync,
         onPdfSync: _applyPdfSync,
+        onMuteAllCommand: (data) {
+          _handleIncomingLivekitData({
+            '_event': 'mute_all_command',
+            ...data,
+          });
+        },
       );
 
       // 3. Santri mengirim sinyal kehadiran awal & broadcast join ke Ustadz
@@ -1458,30 +1459,7 @@ extension _PrivateTalaqqiScreenLogicExt on _PrivateTalaqqiScreenState {
   }
 
   void _muteAllStudents() {
-    _onUserInteracted();
-    _broadcastLivekitData({
-      '_event': 'halaqoh_mute_all',
-    });
-    setState(() {
-      for (final p in _halaqohRoster.values) {
-        p.isMicOn = false;
-      }
-      _isRemoteSantriMicOn = false;
-    });
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '🔇 Seluruh mikrofon santri telah dinonaktifkan.',
-            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-          ),
-          backgroundColor: AppColors.brandDarkNavy,
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
-    }
+    _muteAllSantri();
   }
 
   void _showHalaqohRosterSheet() {

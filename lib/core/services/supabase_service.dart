@@ -429,6 +429,10 @@ class SupabaseService {
           final data = Map<String, dynamic>.from(payload);
           _emitRealtimeEvent(orgId, 'mushaf_scroll', data);
         })
+        .onBroadcast(event: 'mute_all_command', callback: (payload) {
+          final data = Map<String, dynamic>.from(payload);
+          _emitRealtimeEvent(orgId, 'mute_all_command', data);
+        })
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
@@ -919,6 +923,36 @@ class SupabaseService {
     }
   }
 
+  /// Guru membisukan atau membuka mikrofon seluruh santri secara serentak
+  static Future<void> broadcastMuteCommand({
+    required String orgId,
+    required bool muted,
+    required String teacherName,
+  }) async {
+    final payload = {
+      '_event': 'mute_all_command',
+      'muted': muted,
+      'teacher_name': teacherName,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+    };
+
+    _emitRealtimeEvent(orgId, 'mute_all_command', payload);
+
+    if (_isInitialized && _client != null && orgId.isNotEmpty) {
+      try {
+        final channel = await _ensureChannel(orgId);
+        if (channel != null) {
+          await channel.sendBroadcastMessage(
+            event: 'mute_all_command',
+            payload: payload,
+          );
+        }
+      } catch (e) {
+        debugPrint('[Wasl] broadcastMuteCommand error: $e');
+      }
+    }
+  }
+
   /// Santri mengirim interaksi ke Ustadz (Angkat Tangan / Info Santri)
   static Future<void> sendStudentInteraction({
     required String orgId,
@@ -1033,6 +1067,7 @@ class SupabaseService {
     void Function(Map<String, dynamic> data)? onWhiteboardSync,
     void Function(Map<String, dynamic> data)? onMushafScrollSync,
     void Function(Map<String, dynamic> data)? onPdfSync,
+    void Function(Map<String, dynamic> data)? onMuteAllCommand,
   }) {
     if (orgId.isEmpty) return null;
     _ensureChannel(orgId);
@@ -1065,6 +1100,9 @@ class SupabaseService {
             break;
           case 'mushaf_scroll':
             onMushafScrollSync?.call(data);
+            break;
+          case 'mute_all_command':
+            onMuteAllCommand?.call(data);
             break;
           default:
             if (data.containsKey('is_live') || data.containsKey('room_name')) {

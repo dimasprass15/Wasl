@@ -252,9 +252,9 @@ serve(async (req) => {
         throw new Error(`Gagal mengambil daftar participant: ${e}`);
       }
 
-      // Filter hanya santri (bukan guru)
+      // Filter hanya peserta selain guru
       const santriParticipants = participants.filter(
-        (p) => p.identity && p.identity.startsWith('santri_')
+        (p) => p.identity && !p.identity.startsWith('guru_')
       );
 
       if (santriParticipants.length === 0) {
@@ -268,7 +268,11 @@ serve(async (req) => {
       const muteResults = await Promise.allSettled(
         santriParticipants.flatMap((participant) => {
           const audioTracks = (participant.tracks ?? []).filter(
-            (t: any) => t.type === 0 // TrackType.AUDIO = 0 di LiveKit proto
+            (t: any) =>
+              t.type === 0 ||
+              t.type === 'AUDIO' ||
+              t.kind === 'audio' ||
+              (typeof t.type === 'string' && t.type.toUpperCase() === 'AUDIO')
           );
           return audioTracks.map((track: any) =>
             roomSvc.mutePublishedTrack(reqRoomName, participant.identity, track.sid, shouldMute)
