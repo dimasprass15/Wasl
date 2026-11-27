@@ -80,17 +80,8 @@
       "updated_at": "2026-10-02T07:15:05.038865+00:00",
       "teacher_code": "GURU-AS-YYPEVZ",
       "student_code": "SANTRI-AS-LJM6SK",
-      "bound_teachers_count": 1
+      "bound_teachers_count": 0
     }
   ],
-  "devices": [
-    {
-      "id": "ead30b2b-431c-4cc9-a3ef-740e7ee21885",
-      "org_id": "f42e747e-af76-4469-8ada-380720677c48",
-      "device_id": "AND-BP2A.250605.031.A3-2410CRP4CG",
-      "is_active": true,
-      "bound_at": "2026-10-11T06:11:41.043064+00:00",
-      "org_name": "Abu Salahuddin"
-    }
-  ]
+  "devices": []
 }
